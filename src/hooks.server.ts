@@ -1,6 +1,18 @@
 import { redirect } from '@sveltejs/kit';
-import type { Handle } from '@sveltejs/kit/hooks';
+import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
+import { building } from '$app/env';
 import { SESSION_COOKIE, validateSession } from '#lib/server/auth/session.ts';
+import { config } from '#lib/server/config.ts';
+import { migrate } from '#lib/server/db/index.ts';
+import { startScheduler } from '#lib/server/scheduler.ts';
+
+/** Старт сервера: перевірка налаштувань, міграції бази, розклад нагадувань. Під час збирання нічого з цього не потрібне. */
+export const init: ServerInit = async () => {
+	if (building) return;
+	void config.settings; // хибні змінні середовища зупиняють запуск одразу, а не на першому запиті
+	await migrate();
+	startScheduler();
+};
 
 const isPublic = (path: string) => path === '/login' || path.startsWith('/login/') || path === '/denied';
 

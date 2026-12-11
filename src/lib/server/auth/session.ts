@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
+import { config } from '../config';
 import { db } from '../db';
 import { sessions, users } from '../db/schema';
 
@@ -35,6 +36,11 @@ export async function validateSession(token: string | undefined, now = new Date(
 	if (!row) return null;
 	if (row.expiresAt <= now) {
 		await db.delete(sessions).where(eq(sessions.id, id));
+		return null;
+	}
+	// Пошту прибрали з ALLOWED_EMAILS: усі сесії цієї людини перестають діяти одразу.
+	if (!config.allowed.has(row.email.toLowerCase())) {
+		await db.delete(sessions).where(eq(sessions.userId, row.id));
 		return null;
 	}
 	if (row.expiresAt.getTime() - now.getTime() < EXTEND_WHEN_LEFT) {

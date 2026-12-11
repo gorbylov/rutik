@@ -42,3 +42,11 @@ test('deleteSession logs out', async () => {
 	await deleteSession(token);
 	expect(await validateSession(token)).toBeNull();
 });
+
+test('a session of an email removed from ALLOWED_EMAILS stops working and is deleted', async () => {
+	const goneId = await addUser('gone@example.com', 'Колишній');
+	const { token } = await createSession(goneId);
+	await createSession(goneId);
+	expect(await validateSession(token)).toBeNull();
+	expect(await db.select().from(sessions)).toHaveLength(0);
+});

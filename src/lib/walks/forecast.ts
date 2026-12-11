@@ -1,5 +1,5 @@
 // Прогноз наступної прогулянки і рішення про нагадування. Чисті функції.
-import { MIN, addDays, atDogDayMinutes, dogDate, isQuiet, minutesIntoDogDay, slotOf } from './time';
+import { MIN, addDays, atDogDayMinutes, dogDate, dogDayStart, isQuiet, minutesIntoDogDay, slotOf } from './time';
 import type { Settings, Slot, Walk } from './types';
 
 const HISTORY_DAYS = 14;
@@ -52,16 +52,21 @@ export function nextWalk(walks: Walk[], now: Date, s: Settings): { at: Date; slo
 	let at = atDogDayMinutes(date, expected[slot], s).getTime();
 	const last = lastWalk(walks);
 	if (last) {
+		const grace = s.graceMin * MIN;
 		if (last.peeCount === 0 || last.pooCount === 0) {
-			at = Math.min(at, Math.max(at - s.shiftMin * MIN, last.walkedAt.getTime() + MIN_GAP_AFTER_WALK));
+			const shifted = Math.min(at, Math.max(at - s.shiftMin * MIN, last.walkedAt.getTime() + MIN_GAP_AFTER_WALK));
+			// Зсув не має заводити нагадування в тихі години: тоді воно б мовчки зникло.
+			if (!isQuiet(new Date(shifted + grace), s) || isQuiet(new Date(at + grace), s)) at = shifted;
 		}
+		// Межа найдовшої перерви діє лише в межах того ж «собачого дня», що й слот:
+		// учорашня межа не може зробити сьогоднішню ранкову прогулянку простроченою ще вночі.
 		const cap = last.walkedAt.getTime() + s.maxIntervalMin * MIN;
-		if (cap < at && !isQuiet(new Date(cap), s)) at = cap;
+		if (cap < at && cap >= dogDayStart(date, s).getTime() && !isQuiet(new Date(cap), s)) at = cap;
 	}
 	return { at: new Date(at), slot, dogDate: date };
 }
 
-/** Чи час нагадувати. send: false означає «записати ключ, але промовчати» (тихі години). */
+/** Чи час нагадувати. send: false означає «записати ключ, але промовчати»: тихі години або на момент строку, або зараз. */
 export function decideReminder(
 	walks: Walk[], sentKeys: Set<string>, now: Date, s: Settings
 ): { key: string; dogDate: string; slot: Slot; send: boolean } | null {
@@ -69,5 +74,5 @@ export function decideReminder(
 	const key = `${next.dogDate}:${next.slot}`;
 	const due = new Date(next.at.getTime() + s.graceMin * MIN);
 	if (now < due || sentKeys.has(key)) return null;
-	return { key, dogDate: next.dogDate, slot: next.slot, send: !isQuiet(due, s) };
+	return { key, dogDate: next.dogDate, slot: next.slot, send: !isQuiet(due, s) && !isQuiet(now, s) };
 }

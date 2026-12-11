@@ -67,3 +67,30 @@ test('reminder: 30 min after expected, once, silent in quiet hours', () => {
 test('reminder works with an empty database', () => {
 	expect(decideReminder([], new Set(), k('2026-12-11T08:30'), S)).toMatchObject({ key: '2026-12-11:0', send: true });
 });
+
+// Знахідки фінального рев'ю: нагадування і тихі години.
+test('no reminder at the 02:00 day change when the last walk was before 14:00', () => {
+	const walks = [w('2026-12-10T08:00'), w('2026-12-10T13:00')];
+	const sent = new Set(['2026-12-10:2']);
+	expect(decideReminder(walks, sent, k('2026-12-11T02:00'), S)).toBeNull();
+	expect(decideReminder(walks, sent, k('2026-12-11T08:29'), S)).toBeNull();
+	expect(decideReminder(walks, sent, k('2026-12-11T08:30'), S)).toMatchObject({ key: '2026-12-11:0', send: true });
+});
+
+test('no nightly reminder after a week without walks', () => {
+	expect(decideReminder([w('2026-12-01T13:00')], new Set(), k('2026-12-08T02:00'), S)).toBeNull();
+});
+
+test('a reminder that becomes due while it is night is not sent', () => {
+	const walks = [w('2026-12-11T08:00'), w('2026-12-11T14:00')];
+	expect(decideReminder(walks, new Set(), k('2026-12-11T23:05'), S)).toMatchObject({ key: '2026-12-11:2', send: false });
+});
+
+test('the shift after a walk without poo does not move the morning reminder into quiet hours', () => {
+	const walks: ReturnType<typeof w>[] = [];
+	for (let d = 4; d <= 9; d++) walks.push(w(`2026-12-0${d}T07:10`));
+	walks.push(w('2026-12-09T20:30', 2, 0));
+	expect(nextWalk(walks, k('2026-12-10T06:00'), S).at).toEqual(k('2026-12-10T07:10'));
+	expect(decideReminder(walks, new Set(), k('2026-12-10T06:40'), S)).toBeNull();
+	expect(decideReminder(walks, new Set(), k('2026-12-10T07:40'), S)).toMatchObject({ key: '2026-12-10:0', send: true });
+});

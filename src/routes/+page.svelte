@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
+	import { refreshWhenReachable } from '#lib/client/refresh.ts';
 	import EditSheet from '#lib/components/EditSheet.svelte';
 	import ProfileMenu from '#lib/components/ProfileMenu.svelte';
 	import Stepper from '#lib/components/Stepper.svelte';
@@ -37,7 +38,8 @@
 		const refresh = () => {
 			if (document.visibilityState !== 'visible') return;
 			now = Date.now();
-			if (!editing) invalidateAll();
+			// Спершу перевіряємо, чи сервер відповідає: невдале оновлення даних замінило б застосунок сторінкою помилки.
+			if (!editing) void refreshWhenReachable({ fetchFn: fetch, invalidate: invalidateAll, goToLogin: () => location.assign('/login') });
 		};
 		const timer = setInterval(refresh, 30_000);
 		document.addEventListener('visibilitychange', refresh);

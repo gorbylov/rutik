@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { building } from '$app/env';
-import { SESSION_COOKIE, validateSession } from '#lib/server/auth/session.ts';
+import { SESSION_COOKIE, checkSession, sessionCookieOptions } from '#lib/server/auth/session.ts';
 import { config } from '#lib/server/config.ts';
 import { migrate } from '#lib/server/db/index.ts';
 import { startScheduler } from '#lib/server/scheduler.ts';
@@ -17,7 +17,11 @@ export const init: ServerInit = async () => {
 const isPublic = (path: string) => path === '/login' || path.startsWith('/login/') || path === '/denied';
 
 export const handle: Handle = async ({ event, resolve }) => {
-	event.locals.user = await validateSession(event.cookies.get(SESSION_COOKIE));
+	const token = event.cookies.get(SESSION_COOKIE);
+	const session = await checkSession(token);
+	event.locals.user = session?.user ?? null;
+	// Сесію подовжено в базі: cookie отримує той самий новий строк, інакше браузер викине її на 90-й день.
+	if (token && session?.renewedUntil) event.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(session.renewedUntil));
 	const path = event.url.pathname;
 	if (!event.locals.user && !isPublic(path)) redirect(303, '/login');
 	if (event.locals.user && path === '/login') redirect(303, '/');

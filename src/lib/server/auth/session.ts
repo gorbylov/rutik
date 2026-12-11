@@ -21,8 +21,13 @@ export async function createSession(userId: number, now = new Date()): Promise<{
 	return { token, expiresAt };
 }
 
-/** Користувач сесії або null. Подовжує сесію до 90 днів, коли лишилося менше 60. */
-export async function validateSession(token: string | undefined, now = new Date()): Promise<SessionUser | null> {
+/**
+ * Перевіряє сесію. Коли лишилося менше 60 днів, подовжує її до 90 і повертає новий строк у renewedUntil,
+ * щоб cookie в браузері теж отримала новий строк.
+ */
+export async function checkSession(
+	token: string | undefined, now = new Date()
+): Promise<{ user: SessionUser; renewedUntil: Date | null } | null> {
 	if (!token || token.length > 200) return null;
 	const id = hash(token);
 	const [row] = await db
@@ -43,11 +48,25 @@ export async function validateSession(token: string | undefined, now = new Date(
 		await db.delete(sessions).where(eq(sessions.userId, row.id));
 		return null;
 	}
+	let renewedUntil: Date | null = null;
 	if (row.expiresAt.getTime() - now.getTime() < EXTEND_WHEN_LEFT) {
-		await db.update(sessions).set({ expiresAt: new Date(now.getTime() + LIFETIME) }).where(eq(sessions.id, id));
+		renewedUntil = new Date(now.getTime() + LIFETIME);
+		await db.update(sessions).set({ expiresAt: renewedUntil }).where(eq(sessions.id, id));
 	}
-	return { id: row.id, email: row.email, displayName: row.displayName, pictureUrl: row.pictureUrl };
+	return { user: { id: row.id, email: row.email, displayName: row.displayName, pictureUrl: row.pictureUrl }, renewedUntil };
 }
+
+/** Користувач сесії або null. */
+export async function validateSession(token: string | undefined, now = new Date()): Promise<SessionUser | null> {
+	return (await checkSession(token, now))?.user ?? null;
+}
+
+/** Параметри cookie сесії зі строком expires. Secure лише коли застосунок працює через https. */
+export function sessionCookieOptions(expires: Date) {
+	return { path: '/', httpOnly: true, secure: config.origin.startsWith('https://'), sameSite: 'lax', expires } as const;
+}
+
+
 
 export async function deleteSession(token: string): Promise<void> {
 	await db.delete(sessions).where(eq(sessions.id, hash(token)));

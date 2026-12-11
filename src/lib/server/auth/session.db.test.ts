@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'vitest';
 import { addUser, resetDb } from '../../../../test/db';
 import { db } from '../db';
 import { sessions } from '../db/schema';
-import { createSession, deleteSession, validateSession } from './session';
+import { createSession, deleteSession, validateSession, checkSession } from './session';
 
 let userId: number;
 beforeEach(async () => {
@@ -49,4 +49,13 @@ test('a session of an email removed from ALLOWED_EMAILS stops working and is del
 	await createSession(goneId);
 	expect(await validateSession(token)).toBeNull();
 	expect(await db.select().from(sessions)).toHaveLength(0);
+});
+
+test('checkSession reports the new expiry only when it extends the session', async () => {
+	const now = new Date('2026-12-11T10:00:00Z');
+	const { token } = await createSession(userId, now);
+	expect(await checkSession(token, now)).toMatchObject({ user: { id: userId }, renewedUntil: null });
+	const later = new Date(now.getTime() + 40 * 86_400_000);
+	expect(await checkSession(token, later)).toMatchObject({ renewedUntil: new Date(later.getTime() + 90 * 86_400_000) });
+	expect(await checkSession('nope', now)).toBeNull();
 });

@@ -58,13 +58,17 @@ services:
       - |
         while true; do
           file="/backups/rutik-$$(date +%Y-%m-%d_%H%M).sql.gz"
-          if pg_dump --clean --if-exists -h db -U rutik rutik | gzip > "$$file.tmp" && mv "$$file.tmp" "$$file"; then
+          # Спершу дамп у звичайний файл: так видно, чи pg_dump справді вдався і чи файл не порожній.
+          if pg_dump --clean --if-exists -h db -U rutik -f "$$file.dump" rutik \
+            && [ -s "$$file.dump" ] \
+            && gzip -c "$$file.dump" > "$$file.part" \
+            && mv "$$file.part" "$$file"; then
             echo "Резервну копію збережено: $$file"
             ls -1t /backups/rutik-*.sql.gz | tail -n +15 | xargs -r rm --
           else
-            echo "Резервна копія не вдалася" >&2
-            rm -f "$$file.tmp"
+            echo "Резервна копія не вдалася, попередні копії лишаються" >&2
           fi
+          rm -f "$$file.dump" "$$file.part"
           sleep 86400
         done
 

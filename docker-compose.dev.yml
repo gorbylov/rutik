@@ -1,0 +1,15 @@
+# Лише база для локальної розробки й тестів. Пароль тут не секрет: база доступна тільки з цієї машини.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: rutik
+      POSTGRES_PASSWORD: rutik
+      POSTGRES_DB: rutik
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - pgdata-dev:/var/lib/postgresql/data
+      - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+volumes:
+  pgdata-dev:

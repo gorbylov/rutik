@@ -234,7 +234,7 @@ const h = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;
 
 function viewLogin() {
   return `<div class="center">
-    <img class="logo-full" src="../../static/Gemini_Generated_Gif_xasocdxasocdxaso.gif" alt="Рудбекія" width="640" height="360">
+    <img class="logo-full" src="../../static/rutik.gif" alt="Рудбекія" width="640" height="360">
     <button class="btn btn-primary action" data-action="google">Увійти через Google</button>
   </div>`;
 }
@@ -264,7 +264,7 @@ function viewHome() {
   const late = t > n.ts;
   const lastPee = S.walks.reduce((a, w) => (w.pee && (!a || w.at > a.at) ? w : a), null);
   return `<div class="topbar">
-      <div class="brand"><span class="logo-round"><img src="../../static/Gemini_Generated_Gif_xasocdxasocdxaso.gif" alt=""></span><span class="title">Рутік</span></div>
+      <div class="brand"><span class="logo-round"><img src="../../static/rutik.gif" alt=""></span><span class="title">Рутік</span></div>
       <button class="avatar action" data-action="account" aria-label="Акаунт: ${h(USERS[S.user])}">${h(USERS[S.user][0])}</button>
     </div>
     <div class="hero">

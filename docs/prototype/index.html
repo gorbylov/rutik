@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Рутік: прототип</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../design-system/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--line); color: var(--ink); font-family: var(--font-text); font-size: 16px; line-height: 24px; }
+  button, input { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .muted { color: var(--ink-muted); }
+  [hidden] { display: none !important; }
+
+  /* Розкладка прототипу: телефон і панель демо */
+  .stage { display: flex; gap: var(--space-8); justify-content: center; align-items: flex-start; padding: var(--space-8) var(--space-4); }
+  .phone { position: relative; width: 390px; height: 800px; flex: none; background: var(--ground); border-radius: 40px; overflow: hidden; }
+  .screen { height: 100%; overflow-y: auto; padding: var(--space-6) var(--space-4) var(--space-8); display: flex; flex-direction: column; gap: var(--space-6); }
+  .demo { width: 380px; max-width: 100%; display: flex; flex-direction: column; gap: var(--space-4); }
+  .panel { background: var(--surface); border-radius: var(--radius-md); padding: var(--space-4); }
+  .panel h2 { font-family: var(--font-display); font-size: 17px; line-height: 24px; font-weight: 600; margin: 0 0 var(--space-2); }
+  .panel p { margin: 0 0 var(--space-3); }
+  .chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .slack { display: flex; flex-direction: column; gap: var(--space-3); max-height: 360px; overflow-y: auto; }
+  .msg { border-top: 1px solid var(--line); padding-top: var(--space-3); }
+  .msg:first-child { border-top: 0; padding-top: 0; }
+  @media (max-width: 820px) {
+    body { background: var(--ground); }
+    .stage { flex-direction: column; align-items: stretch; padding: 0; gap: 0; }
+    .phone { width: 100%; height: 100dvh; border-radius: 0; }
+    .demo { width: 100%; padding: var(--space-6) var(--space-4) var(--space-8); border-top: 1px solid var(--line); }
+  }
+
+  /* Компоненти дизайн-системи */
+  .btn { min-height: var(--tap-min); padding: 0 var(--space-6); border-radius: var(--radius-pill); border: 2px solid var(--control-border); background: var(--ground); color: var(--ink); cursor: pointer; }
+  .btn:active { background: var(--line); }
+  .btn-small { padding: 0 var(--space-4); }
+  .btn-primary { width: 100%; min-height: var(--tap-primary); border: 0; background: var(--petal); color: var(--on-petal); }
+  .btn-primary:active { background: var(--petal-pressed); }
+  .btn-danger { color: var(--danger); }
+  .btn-block { width: 100%; }
+  .steppers { display: flex; flex-direction: column; gap: var(--space-2); }
+  .stepper { display: flex; align-items: center; gap: var(--space-2); min-height: 56px; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-6); border-radius: var(--radius-pill); border: 2px solid var(--petal); background: var(--petal); color: var(--on-petal); }
+  .stepper .what { flex: 1; }
+  .stepper .count { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+  .stepper .step { width: var(--tap-min); height: var(--tap-min); flex: none; border-radius: var(--radius-pill); border: 2px solid currentColor; background: transparent; color: inherit; font-size: 24px; line-height: 1; cursor: pointer; }
+  .stepper .step:disabled { opacity: 0.35; cursor: default; }
+  .stepper.is-zero { background: var(--ground); border-color: var(--control-border); color: var(--ink-muted); }
+  .stepper.is-zero .name { text-decoration: line-through; }
+  .link { color: var(--leaf); text-decoration: underline; text-underline-offset: 3px; background: none; border: 0; padding: 0; min-height: var(--tap-min); cursor: pointer; text-align: left; }
+  .hero { background: var(--cone); color: var(--on-cone); border-radius: var(--radius-lg); padding: var(--space-6); }
+  .hero .label, .hero .caption { color: var(--on-cone-muted); }
+  .hero .time { margin: var(--space-2) 0; }
+  .rows { background: var(--surface); border-radius: var(--radius-md); padding: 0 var(--space-4); margin-top: var(--space-2); }
+  .row { display: flex; gap: var(--space-3); align-items: center; width: 100%; min-height: var(--tap-min); padding: var(--space-1) 0; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; }
+  .row:first-child { border-top: 0; }
+  .row .who { flex: 1; }
+  .row .marks { max-width: 10em; text-align: right; overflow-wrap: anywhere; }
+  .late { color: var(--late); }
+  .danger { color: var(--danger); }
+  .topbar { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
+  .brand { display: flex; align-items: center; gap: var(--space-3); }
+  .logo-full { display: block; width: 100%; height: auto; }
+  .logo-round { width: 72px; height: 72px; flex: none; border-radius: 50%; overflow: hidden; }
+  .logo-round img { display: block; height: 86.4px; margin: -2.4px 0 0 -41.3px; }  /* кадр 300×300 навколо квітки з ролика 640×360 */
+  .pager { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+  .btn:disabled { opacity: 0.35; cursor: default; }
+  .avatar { width: var(--tap-min); height: var(--tap-min); flex: none; border-radius: 50%; border: 0; padding: 0; background: var(--cone); color: var(--on-cone); cursor: pointer; overflow: hidden; }
+  .cta { display: flex; flex-direction: column; gap: var(--space-2); }
+  .field { display: flex; flex-direction: column; gap: var(--space-1); }
+  .field input { min-height: var(--tap-min); padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 2px solid var(--control-border); background: var(--surface); }
+  .center { margin: auto 0; display: flex; flex-direction: column; gap: var(--space-6); }
+  .scrim { position: absolute; inset: 0; background: rgb(0 0 0 / 0.45); display: flex; align-items: flex-end; }
+  .sheet { width: 100%; background: var(--surface); border-radius: var(--radius-md) var(--radius-md) 0 0; padding: var(--space-6) var(--space-4) var(--space-8); display: flex; flex-direction: column; gap: var(--space-4); }
+  .sheet .field input { background: var(--ground); }
+  .sheet .stepper.is-zero { background: var(--surface); }
+  .toast { position: absolute; left: var(--space-4); right: var(--space-4); bottom: var(--space-4); background: var(--surface); border: 2px solid var(--leaf); color: var(--leaf); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); }
+  .toast.is-error { border-color: var(--danger); color: var(--danger); }
+  .new-row { animation: appear 150ms ease-out; }
+  @keyframes appear { from { opacity: 0; transform: translateY(-4px); } }
+  @media (prefers-reduced-motion: reduce) { .new-row { animation: none; } }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="phone">
+    <div class="screen" id="screen"></div>
+    <div id="overlay"></div>
+    <div class="toast body" id="toast" role="status" hidden></div>
+  </div>
+
+  <aside class="demo">
+    <div class="panel">
+      <h2>Прототип</h2>
+      <p class="caption muted">Усе працює в браузері й зникає після перезавантаження сторінки. Справжнього входу, бази та Slack тут немає.</p>
+      <p class="body">Годинник прототипу: <span class="body-strong" id="clock"></span></p>
+      <div class="chips">
+        <button class="btn btn-small label" data-action="advance" data-min="15">+15 хв</button>
+        <button class="btn btn-small label" data-action="advance" data-min="60">+1 год</button>
+        <button class="btn btn-small label" data-action="advance" data-min="240">+4 год</button>
+        <button class="btn btn-small label" data-action="reset">Почати заново</button>
+      </div>
+      <p class="caption muted" style="margin: var(--space-3) 0 0">Прокрутіть годинник уперед, щоб побачити запізнення і нагадування в каналі.</p>
+    </div>
+    <div class="panel">
+      <h2>Канал #rutik у Slack (імітація)</h2>
+      <div class="slack" id="slack"></div>
+    </div>
+  </aside>
+</div>
+
+<script>
+const MIN = 60000, HOUR = 3600000, DAY = 86400000;
+const USERS = { y: 'Юрій', o: 'Олена' };
+const SLOT_DEFAULTS = [480, 840, 1200];      // 08:00, 14:00, 20:00 у хвилинах від опівночі
+const GRACE_MIN = 30, SHIFT_MIN = 60, DAYS_PER_PAGE = 7;
+const MAX_WALK_INTERVAL_MIN = 480;            // у застосунку це змінна середовища
+const isQuiet = (ts) => { const hr = new Date(ts).getHours(); return hr >= 22 || hr < 7; };
+
+let S;                                        // стан прототипу
+let t0, base;                                 // годинник: base + скільки минуло насправді
+
+const now = () => base + (Date.now() - t0) + S.offset;
+const pad = (n) => String(n).padStart(2, '0');
+const fmtTime = (ts) => { const d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const dogDay = (ts) => { const d = new Date(ts - 2 * HOUR); d.setHours(0, 0, 0, 0); return d.getTime(); };  // опівніч «собачого дня», який починається о 02:00
+const offMin = (ts) => Math.round((ts - dogDay(ts)) / MIN);
+const slotOf = (ts) => { const m = offMin(ts); return m < 660 ? 0 : m < 1020 ? 1 : 2; };
+const mark = (e, n) => e.repeat(n);
+const marksLabel = (w) => 'пісь: ' + w.pee + ', как: ' + w.poo;
+const marks = (w) => [mark('💦', w.pee), mark('💩', w.poo)].filter(Boolean).join(' ');
+const marksText = (w) => w.pee && w.poo ? marks(w) : w.pee ? mark('💦', w.pee) + ', без 💩' : w.poo ? mark('💩', w.poo) + ', без 💦' : 'без 💦 і 💩';
+const MAX_COUNT = 9;
+const stepper = (action, key, emoji, name, n) => `<div class="stepper ${n ? '' : 'is-zero'}" role="group" aria-label="${name}">
+    <span class="what action">${emoji} <span class="name">${name}</span></span>
+    <button class="step" data-action="${action}" data-key="${key}" data-d="-1" aria-label="менше: ${name}" ${n ? '' : 'disabled'}>−</button>
+    <span class="count action" aria-live="polite">${n}</span>
+    <button class="step" data-action="${action}" data-key="${key}" data-d="1" aria-label="більше: ${name}" ${n < MAX_COUNT ? '' : 'disabled'}>+</button>
+  </div>`;
+const localInput = (ts) => { const d = new Date(ts); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+
+function ago(ts) {
+  const m = Math.floor((now() - ts) / MIN);
+  if (m < 1) return 'щойно';
+  if (m < 60) return m + ' хв тому';
+  if (m < 24 * 60) return Math.floor(m / 60) + ' год тому';
+  return dayName(ts).toLowerCase() + ' о ' + fmtTime(ts);
+}
+function dur(ms) {
+  const m = Math.floor(ms / MIN);
+  return m < 60 ? m + ' хв' : Math.floor(m / 60) + ' год' + (m % 60 ? ' ' + (m % 60) + ' хв' : '');
+}
+const plural = (n, one, few, many) => n + ' ' + (n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many);
+function sinceText(ms) {
+  const m = Math.max(0, Math.floor(ms / MIN)), hh = Math.floor(m / 60), mm = m % 60;
+  return (hh ? plural(hh, 'годину', 'години', 'годин') + ' ' : '') + plural(mm, 'хвилину', 'хвилини', 'хвилин');
+}
+function dayName(ts) {
+  const diff = Math.round((dogDay(now()) - dogDay(ts)) / DAY);
+  if (diff === 0) return 'Сьогодні';
+  if (diff === 1) return 'Вчора';
+  return new Date(dogDay(ts)).toLocaleDateString('uk-UA', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+/* Прогноз наступної прогулянки */
+function expectedMin(slot) {
+  const today = dogDay(now()), firsts = new Map();
+  for (const w of S.walks) {
+    const d = dogDay(w.at);
+    if (d >= today || d < today - 14 * DAY || slotOf(w.at) !== slot) continue;
+    if (!firsts.has(d) || w.at < firsts.get(d)) firsts.set(d, w.at);
+  }
+  if (firsts.size < 5) return SLOT_DEFAULTS[slot];
+  const v = [...firsts.values()].map(offMin).sort((a, b) => a - b), n = v.length;
+  return n % 2 ? v[(n - 1) / 2] : Math.round((v[n / 2 - 1] + v[n / 2]) / 2);
+}
+function nextWalk() {
+  const t = now(), today = dogDay(t), nowMin = offMin(t);
+  const exp = [0, 1, 2].map(expectedMin);
+  const done = new Set(S.walks.filter((w) => dogDay(w.at) === today).map((w) => slotOf(w.at)));
+  const lastSlot = done.size ? Math.max(...done) : -1;
+  let day = today + DAY, slot = 0;
+  for (let i = lastSlot + 1; i < 3; i++) {
+    if (done.has(i)) continue;
+    if (i < 2 && nowMin >= exp[i + 1]) continue;       // слот пропущено
+    day = today; slot = i; break;
+  }
+  let ts = day + exp[slot] * MIN;
+  const last = lastWalk();
+  if (last && (!last.pee || !last.poo)) ts = Math.min(ts, Math.max(ts - SHIFT_MIN * MIN, last.at + 2 * HOUR));
+  if (last) { const cap = last.at + MAX_WALK_INTERVAL_MIN * MIN; if (cap < ts && !isQuiet(cap)) ts = cap; }   // не довше за максимальний інтервал
+  return { ts, slot, day };
+}
+const lastWalk = () => S.walks.reduce((a, w) => (!a || w.at > a.at ? w : a), null);
+
+/* Slack і нагадування */
+function slack(text) { S.slack.push({ ts: now(), text }); }
+function checkReminder() {
+  const n = nextWalk(), key = n.day + ':' + n.slot, due = n.ts + GRACE_MIN * MIN;
+  if (now() < due || S.reminded.has(key)) return;
+  S.reminded.add(key);
+  if (isQuiet(due)) return;                             // тихі години
+  const last = lastWalk();
+  slack('⏰ Час вигуляти Рутіка.' + (last ? ' Остання прогулянка була о ' + fmtTime(last.at) + ' (' + ago(last.at) + ').' : ''));
+}
+
+/* Початкові дані */
+function reset() {
+  t0 = Date.now();
+  const d = new Date(); d.setHours(16, 30, 0, 0); base = d.getTime();
+  S = { view: 'login', user: null, walks: [], slack: [], reminded: new Set(), offset: 0, page: 0, pee: 2, poo: 1, sheet: null, newId: null, nextId: 1 };
+  const midnight = dogDay(base);
+  const add = (day, min, user, pee, poo) => S.walks.push({ id: S.nextId++, at: midnight - day * DAY + min * MIN, user, pee: +pee, poo: +poo, created: 0 });
+  for (let day = 30; day >= 1; day--) {
+    const j = (day * 7) % 11;
+    add(day, 455 + j * 3, day % 2 ? 'o' : 'y', day % 3 ? 1 : 2, day % 4 !== 0);
+    add(day, 830 + j * 4, day % 3 ? 'y' : 'o', true, day % 5 === 0);
+    add(day, 1195 + j * 3, day % 2 ? 'y' : 'o', day % 4 ? 2 : 3, day % 6 ? 1 : 2);
+  }
+  add(0, 465, 'o', true, true);
+  add(0, 850, 'y', true, true);
+  S.slack.push({ ts: midnight + 465 * MIN, text: '🐕 Рутіка вигуляно о 07:45 · Олена · 💦 💩' });
+  S.slack.push({ ts: midnight + 850 * MIN, text: '🐕 Рутіка вигуляно о 14:10 · Юрій · 💦 💩' });
+  render();
+}
+
+/* Екрани */
+const h = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function viewLogin() {
+  return `<div class="center">
+    <img class="logo-full" src="../../static/Gemini_Generated_Gif_xasocdxasocdxaso.gif" alt="Рудбекія" width="640" height="360">
+    <button class="btn btn-primary action" data-action="google">Увійти через Google</button>
+  </div>`;
+}
+function viewGoogle() {
+  return `<div class="center">
+    <div><div class="label muted">accounts.google.com (імітація)</div>
+    <div class="title">Вхід через Google</div>
+    <p class="body muted">У справжньому застосунку кнопка веде на сторінку Google: там обирають акаунт і погоджуються передати ім'я та пошту, після чого Google повертає назад у Рутік. Доступ мають лише пошти, перелічені в налаштуваннях сервера.</p></div>
+    <div class="cta">
+      <button class="btn btn-block body" data-action="login" data-user="y">yuriy@example.com</button>
+      <button class="btn btn-block body" data-action="login" data-user="o">olena@example.com</button>
+      <button class="btn btn-block body" data-action="login" data-user="x">stranger@example.com</button>
+    </div>
+    <button class="link body" data-action="logout">Скасувати</button>
+  </div>`;
+}
+function viewDenied() {
+  return `<div class="center">
+    <div><div class="title">Доступу немає</div>
+    <p class="body muted">Акаунт stranger@example.com не має доступу до цього застосунку. Увійдіть акаунтом, який додали власники.</p></div>
+    <button class="btn btn-block action" data-action="logout">Обрати інший акаунт</button>
+  </div>`;
+}
+function viewHome() {
+  const t = now(), last = lastWalk(), n = nextWalk(), today = dogDay(t);
+  const todays = S.walks.filter((w) => dogDay(w.at) === today).sort((a, b) => a.at - b.at);
+  const late = t > n.ts;
+  const lastPee = S.walks.reduce((a, w) => (w.pee && (!a || w.at > a.at) ? w : a), null);
+  return `<div class="topbar">
+      <div class="brand"><span class="logo-round"><img src="../../static/Gemini_Generated_Gif_xasocdxasocdxaso.gif" alt=""></span><span class="title">Рутік</span></div>
+      <button class="avatar action" data-action="account" aria-label="Акаунт: ${h(USERS[S.user])}">${h(USERS[S.user][0])}</button>
+    </div>
+    <div class="hero">
+      <div class="label">Остання прогулянка</div>
+      ${last ? `<div class="time">${fmtTime(last.at)}</div><div class="caption">${ago(last.at)}, ${h(USERS[last.user])}, ${marksText(last)}</div>`
+             : `<div class="title" style="margin-top: var(--space-2)">Ще не гуляли</div>`}
+    </div>
+    <div>
+      <div class="title ${late ? 'late' : ''}">${lastPee ? 'Малявка не пісяна<br>' + sinceText(t - lastPee.at) : 'Малявка ще не пісяла'}</div>
+    </div>
+    <div class="cta">
+      <div class="steppers">
+        ${stepper('step', 'pee', '💦', 'пісь', S.pee)}
+        ${stepper('step', 'poo', '💩', 'как', S.poo)}
+      </div>
+      <button class="btn btn-primary action" data-action="walk">Рутік вигуляна</button>
+    </div>
+    <div>
+      <div class="label muted">Сьогодні ${todays.length} з 3</div>
+      ${todays.length ? `<div class="rows">${todays.map(row).join('')}</div>` : `<p class="body muted">Сьогодні ще не гуляли.</p>`}
+    </div>`;
+}
+const row = (w) => `<div class="row ${w.id === S.newId ? 'new-row' : ''}"><span class="body-strong">${fmtTime(w.at)}</span><span class="who body">${h(USERS[w.user])}</span><span class="marks" role="img" aria-label="${marksLabel(w)}">${marks(w) || '<span class="caption muted">без справ</span>'}</span><button class="link label" data-action="edit" data-id="${w.id}" aria-label="Змінити прогулянку о ${fmtTime(w.at)}">Змінити</button></div>`;
+
+function viewHistory() {
+  const days = new Map();
+  for (const w of [...S.walks].sort((a, b) => b.at - a.at)) {
+    const d = dogDay(w.at);
+    if (!days.has(d)) days.set(d, []);
+    days.get(d).push(w);
+  }
+  const all = [...days], pages = Math.max(1, Math.ceil(all.length / DAYS_PER_PAGE));
+  S.page = Math.min(S.page, pages - 1);
+  const shown = all.slice(S.page * DAYS_PER_PAGE, (S.page + 1) * DAYS_PER_PAGE);
+  return `<div class="topbar">
+      <div class="title">Історія</div>
+      <button class="btn btn-small label" data-action="nav" data-view="home">Назад</button>
+    </div>
+    ${shown.length ? '' : '<p class="body muted">Прогулянок ще немає.</p>'}
+    ${shown.map(([d, ws]) => `<div>
+      <div class="label muted">${h(dayName(ws[0].at))}, ${ws.length} з 3</div>
+      <div class="rows">${ws.map(row).join('')}</div>
+    </div>`).join('')}
+    ${pages > 1 ? `<nav class="pager" aria-label="Сторінки історії">
+      <button class="btn btn-small label" data-action="page" data-d="-1" ${S.page ? '' : 'disabled'}>Новіші</button>
+      <span class="label muted">${S.page + 1} з ${pages}</span>
+      <button class="btn btn-small label" data-action="page" data-d="1" ${S.page < pages - 1 ? '' : 'disabled'}>Давніші</button>
+    </nav>` : ''}`;
+}
+
+function overlay() {
+  const s = S.sheet;
+  if (!s) return '';
+  if (s.type === 'account') return `<div class="scrim"><div class="sheet">
+      <div class="action">${h(USERS[S.user])}</div>
+      <button class="btn btn-block action" data-action="nav" data-view="history">Історія</button>
+      <button class="btn btn-block action" data-action="logout">Вийти</button>
+      <button class="link body" data-action="close">Скасувати</button>
+    </div></div>`;
+  if (s.type === 'edit') return `<div class="scrim"><div class="sheet">
+      <div class="action">Прогулянка, ${h(USERS[s.user])}</div>
+      <label class="field"><span class="label muted">Коли гуляли</span><input type="datetime-local" id="edit-time" value="${localInput(s.at)}" max="${localInput(now())}"></label>
+      <div class="steppers">
+        ${stepper('edit-step', 'pee', '💦', 'пісь', s.pee)}
+        ${stepper('edit-step', 'poo', '💩', 'как', s.poo)}
+      </div>
+      <button class="btn btn-primary action" data-action="save">Зберегти зміни</button>
+      <button class="btn btn-block btn-danger action" data-action="ask-delete">Видалити прогулянку</button>
+      <button class="link body" data-action="close">Скасувати</button>
+    </div></div>`;
+  if (s.type === 'confirm') return `<div class="scrim"><div class="sheet">
+      <div class="action">Видалити прогулянку о ${fmtTime(s.at)}?</div>
+      <p class="body muted" style="margin: 0">Запис зникне з історії. Повідомлення в Slack про це не буде.</p>
+      <button class="btn btn-block btn-danger action" data-action="delete">Видалити прогулянку</button>
+      <button class="btn btn-block action" data-action="close">Залишити</button>
+    </div></div>`;
+  return '';
+}
+
+function render() {
+  const views = { login: viewLogin, google: viewGoogle, denied: viewDenied, home: viewHome, history: viewHistory };
+  document.getElementById('screen').innerHTML = views[S.view]();
+  document.getElementById('overlay').innerHTML = overlay();
+  document.getElementById('clock').textContent = new Date(now()).toLocaleDateString('uk-UA', { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' + fmtTime(now());
+  const feed = document.getElementById('slack');
+  feed.innerHTML = S.slack.length ? S.slack.map((m) => `<div class="msg"><div class="caption muted">Рутік, ${h(dayName(m.ts)).toLowerCase()} о ${fmtTime(m.ts)}</div><div class="body">${h(m.text)}</div></div>`).join('') : '<p class="body muted">Повідомлень ще немає.</p>';
+  feed.scrollTop = feed.scrollHeight;
+  S.newId = null;
+}
+
+let toastTimer;
+function toast(text, error) {
+  const t = document.getElementById('toast');
+  t.textContent = text; t.hidden = false; t.classList.toggle('is-error', !!error);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 3500);
+}
+
+/* Дії */
+const actions = {
+  google() { S.view = 'google'; },
+  login(el) {
+    S.sheet = null;
+    if (el.dataset.user === 'x') { S.view = 'denied'; return; }
+    S.user = el.dataset.user; S.view = 'home';
+  },
+  account() { S.sheet = { type: 'account' }; },
+  logout() { S.user = null; S.view = 'login'; S.sheet = null; },
+  nav(el) { S.view = el.dataset.view; S.page = 0; S.sheet = null; },
+  page(el) { S.page += +el.dataset.d; document.getElementById('screen').scrollTop = 0; },
+  step(el) { S[el.dataset.key] = Math.max(0, Math.min(MAX_COUNT, S[el.dataset.key] + +el.dataset.d)); },
+  walk() {
+    const t = now();
+    if (S.walks.some((w) => w.user === S.user && t - w.created < MIN)) return toast('Прогулянку вже записано хвилину тому.', true);
+    const w = { id: S.nextId++, at: t, user: S.user, pee: S.pee, poo: S.poo, created: t };
+    S.walks.push(w); S.newId = w.id;
+    slack('🐕 Рутіка вигуляно о ' + fmtTime(t) + ' · ' + USERS[S.user] + ' · ' + marksText(w));
+    S.pee = 2; S.poo = 1;
+    toast('Записано о ' + fmtTime(t));
+  },
+  edit(el) { const w = S.walks.find((x) => x.id === +el.dataset.id); S.sheet = { type: 'edit', ...w }; },
+  'edit-step'(el) {
+    const v = document.getElementById('edit-time').value;
+    if (v) S.sheet.at = new Date(v).getTime();
+    S.sheet[el.dataset.key] = Math.max(0, Math.min(MAX_COUNT, S.sheet[el.dataset.key] + +el.dataset.d));
+  },
+  save() {
+    const at = new Date(document.getElementById('edit-time').value).getTime();
+    if (!at) return toast('Вкажіть дату й час прогулянки.', true);
+    if (at > now() + MIN) return toast('Час прогулянки не може бути в майбутньому.', true);
+    const w = S.walks.find((x) => x.id === S.sheet.id);
+    Object.assign(w, { at, pee: S.sheet.pee, poo: S.sheet.poo });
+    S.sheet = null; toast('Зміни збережено');
+  },
+  'ask-delete'() { S.sheet = { type: 'confirm', id: S.sheet.id, at: S.sheet.at }; },
+  delete() { S.walks = S.walks.filter((w) => w.id !== S.sheet.id); S.sheet = null; toast('Прогулянку видалено'); },
+  close() { S.sheet = null; },
+  advance(el) { for (let m = 0; m < +el.dataset.min; m += 15) { S.offset += 15 * MIN; checkReminder(); } },
+  reset() { reset(); },
+};
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-action]');
+  if (!el) return;
+  actions[el.dataset.action](el);
+  checkReminder();
+  render();
+});
+setInterval(() => {                                   // час іде: оновлюємо «N хв тому» і нагадування
+  const a = document.activeElement;
+  if (S.sheet || (a && a.tagName === 'INPUT')) return;  // не перемальовуємо, поки людина щось вводить
+  checkReminder(); render();
+}, 30000);
+
+reset();
+</script>
+</body>
+</html>

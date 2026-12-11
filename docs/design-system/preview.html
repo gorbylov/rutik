@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Рутік: дизайн-система</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font-family: var(--font-text); font-size: 16px; line-height: 24px; }
+  main { max-width: 1040px; margin: 0 auto; padding: var(--space-8) var(--space-4) 96px; }
+  h1, h2 { font-family: var(--font-display); font-weight: 600; margin: 0; }
+  h1 { font-size: 40px; line-height: 44px; }
+  h2 { font-size: 24px; line-height: 30px; margin-top: 64px; margin-bottom: var(--space-4); }
+  p { margin: var(--space-2) 0 0; max-width: 62ch; }
+  .muted { color: var(--ink-muted); }
+  header { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-4); flex-wrap: wrap; }
+
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+  /* Компоненти */
+  .btn { min-height: var(--tap-min); padding: 0 var(--space-6); border-radius: var(--radius-pill); border: 2px solid var(--control-border); background: var(--ground); color: var(--ink); cursor: pointer; }
+  .btn:active { background: var(--line); }
+  .btn-primary { width: 100%; min-height: var(--tap-primary); border: 0; background: var(--petal); color: var(--on-petal); }
+  .btn-primary:active { background: var(--petal-pressed); }
+  .btn-danger { color: var(--danger); }
+  .steppers { display: flex; flex-direction: column; gap: var(--space-2); }
+  .stepper { display: flex; align-items: center; gap: var(--space-2); min-height: 56px; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-6); border-radius: var(--radius-pill); border: 2px solid var(--petal); background: var(--petal); color: var(--on-petal); }
+  .stepper .what { flex: 1; }
+  .stepper .count { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+  .stepper .step { width: var(--tap-min); height: var(--tap-min); flex: none; border-radius: var(--radius-pill); border: 2px solid currentColor; background: transparent; color: inherit; font-size: 24px; line-height: 1; cursor: pointer; }
+  .stepper .step:disabled { opacity: 0.35; cursor: default; }
+  .stepper.is-zero { background: var(--ground); border-color: var(--control-border); color: var(--ink-muted); }
+  .stepper.is-zero .name { text-decoration: line-through; }
+  .link { color: var(--leaf); text-decoration: underline; text-underline-offset: 3px; background: none; border: 0; padding: 0; min-height: var(--tap-min); cursor: pointer; }
+  .avatar { width: var(--tap-min); height: var(--tap-min); flex: none; border-radius: 50%; border: 0; padding: 0; background: var(--cone); color: var(--on-cone); cursor: pointer; overflow: hidden; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; }
+  .hero { background: var(--cone); color: var(--on-cone); border-radius: var(--radius-lg); padding: var(--space-6); }
+  .hero .label, .hero .caption { color: var(--on-cone-muted); }
+  .hero .time { margin: var(--space-2) 0; }
+  .rows { background: var(--surface); border-radius: var(--radius-md); padding: 0 var(--space-4); }
+  .row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1) 0; border-top: 1px solid var(--line); }
+  .row:first-child { border-top: 0; }
+  .row .who { flex: 1; }
+  .late { color: var(--late); }
+
+  /* Макет телефона */
+  .phones { display: flex; gap: var(--space-8); flex-wrap: wrap; }
+  .phone { width: 360px; max-width: 100%; background: var(--ground); border: 1px solid var(--line); border-radius: 36px; padding: var(--space-6) var(--space-4); display: flex; flex-direction: column; gap: var(--space-6); }
+  .phone .cta { display: flex; flex-direction: column; gap: var(--space-2); }
+  .phone-caption { margin-bottom: var(--space-3); }
+
+  /* Зразки */
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-4); }
+  .swatch { background: var(--surface); border-radius: var(--radius-md); overflow: hidden; }
+  .swatch .chip { height: 72px; border-bottom: 1px solid var(--line); }
+  .swatch .info { padding: var(--space-3) var(--space-4) var(--space-4); }
+  .swatch code { font-family: var(--font-text); font-weight: 600; }
+  .type-row { display: grid; grid-template-columns: 140px 1fr; gap: var(--space-4); align-items: baseline; padding: var(--space-4) 0; border-top: 1px solid var(--line); }
+  .scale { display: flex; align-items: flex-end; gap: var(--space-4); flex-wrap: wrap; }
+  .scale .box { background: var(--ray); }
+  .scale .r { width: 96px; height: 64px; background: var(--cone); }
+  .states { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items: center; max-width: 520px; }
+  @media (max-width: 480px) { .type-row { grid-template-columns: 1fr; gap: var(--space-1); } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Рутік</h1>
+      <p class="muted">Темна серцевина для факту, жовтий пелюсток для дії. Правила використання описано в README.md поруч.</p>
+    </div>
+  </header>
+
+  <h2>Головний екран</h2>
+  <div class="phones">
+    <div>
+      <p class="label muted phone-caption">Звичайний стан</p>
+      <div class="phone">
+        <div class="topbar"><span class="title">Рутік</span><button class="avatar action" type="button" aria-label="Акаунт: Юрій">Ю</button></div>
+        <div class="hero">
+          <div class="label">Остання прогулянка</div>
+          <div class="time">14:10</div>
+          <div class="caption">4 год тому, Юрій, 💦 💩</div>
+        </div>
+        <div class="title">Малявка не пісяна<br>4 години 20 хвилин</div>
+        <div class="cta">
+          <div class="steppers">
+            <div class="stepper" data-n="2"><span class="what action">💦 <span class="name">пісь</span></span><button class="step" type="button" data-d="-1" aria-label="менше: пісь">−</button><span class="count action">1</span><button class="step" type="button" data-d="1" aria-label="більше: пісь">+</button></div>
+            <div class="stepper" data-n="1"><span class="what action">💩 <span class="name">как</span></span><button class="step" type="button" data-d="-1" aria-label="менше: как">−</button><span class="count action">1</span><button class="step" type="button" data-d="1" aria-label="більше: как">+</button></div>
+          </div>
+          <button class="btn btn-primary action" type="button">Рутік вигуляна</button>
+        </div>
+        <div>
+          <div class="label muted">Сьогодні 2 з 3</div>
+          <div class="rows" style="margin-top: var(--space-2)">
+            <div class="row"><span class="body-strong">07:45</span><span class="who body">Олена</span><span>💦 💩</span><button class="link label" type="button">Змінити</button></div>
+            <div class="row"><span class="body-strong">14:10</span><span class="who body">Юрій</span><span>💦 💩</span><button class="link label" type="button">Змінити</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <p class="label muted phone-caption">Прогулянка запізнюється, два «пісь» і жодного «как»</p>
+      <div class="phone">
+        <div class="topbar"><span class="title">Рутік</span><button class="avatar action" type="button" aria-label="Акаунт: Юрій">Ю</button></div>
+        <div class="hero">
+          <div class="label">Остання прогулянка</div>
+          <div class="time">14:10</div>
+          <div class="caption">6 год тому, Юрій, 💦</div>
+        </div>
+        <div>
+          <div class="title late">Малявка не пісяна<br>6 годин 55 хвилин</div>
+        </div>
+        <div class="cta">
+          <div class="steppers">
+            <div class="stepper" data-n="2"><span class="what action">💦 <span class="name">пісь</span></span><button class="step" type="button" data-d="-1" aria-label="менше: пісь">−</button><span class="count action">2</span><button class="step" type="button" data-d="1" aria-label="більше: пісь">+</button></div>
+            <div class="stepper" data-n="0"><span class="what action">💩 <span class="name">как</span></span><button class="step" type="button" data-d="-1" aria-label="менше: как">−</button><span class="count action">0</span><button class="step" type="button" data-d="1" aria-label="більше: как">+</button></div>
+          </div>
+          <button class="btn btn-primary action" type="button">Рутік вигуляна</button>
+        </div>
+        <div>
+          <div class="label muted">Сьогодні 2 з 3</div>
+          <div class="rows" style="margin-top: var(--space-2)">
+            <div class="row"><span class="body-strong">07:45</span><span class="who body">Олена</span><span>💦 💩</span><button class="link label" type="button">Змінити</button></div>
+            <div class="row"><span class="body-strong">14:10</span><span class="who body">Юрій</span><span>💦💦</span><button class="link label" type="button">Змінити</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h2>Колір</h2>
+  <div class="swatches" id="swatches"></div>
+
+  <h2>Типографіка</h2>
+  <div>
+    <div class="type-row"><span class="label muted">time</span><span class="time">14:10</span></div>
+    <div class="type-row"><span class="label muted">title</span><span class="title">Малявка не пісяна 4 години 20 хвилин</span></div>
+    <div class="type-row"><span class="label muted">action</span><span class="action">Рутік вигуляна</span></div>
+    <div class="type-row"><span class="label muted">body</span><span class="body">Сьогодні ще не гуляли</span></div>
+    <div class="type-row"><span class="label muted">body-strong</span><span class="body-strong">07:45</span></div>
+    <div class="type-row"><span class="label muted">label</span><span class="label">четвер, 11 грудня</span></div>
+    <div class="type-row"><span class="label muted">caption</span><span class="caption">4 год тому</span></div>
+  </div>
+
+  <h2>Елементи керування</h2>
+  <div class="steppers" style="max-width: 360px; margin-bottom: var(--space-4)">
+    <div class="stepper" data-n="2"><span class="what action">💦 <span class="name">пісь</span></span><button class="step" type="button" data-d="-1" aria-label="менше: пісь">−</button><span class="count action">2</span><button class="step" type="button" data-d="1" aria-label="більше: пісь">+</button></div>
+    <div class="stepper" data-n="0"><span class="what action">💩 <span class="name">как</span></span><button class="step" type="button" data-d="-1" aria-label="менше: как">−</button><span class="count action">0</span><button class="step" type="button" data-d="1" aria-label="більше: как">+</button></div>
+  </div>
+  <div class="states">
+    <button class="btn action" type="button">Зберегти зміни</button>
+    <button class="btn btn-danger action" type="button">Видалити прогулянку</button>
+    <button class="link label" type="button">Змінити</button>
+  </div>
+  <p class="muted">Лічильники на цій сторінці працюють: натисніть − і +, щоб побачити стани від 0 до 9.</p>
+
+  <h2>Відступи</h2>
+  <div class="scale" id="spacing"></div>
+
+  <h2>Радіуси</h2>
+  <div class="scale" id="radius"></div>
+</main>
+<script>
+  const colors = [
+    ['ground', 'Тло сторінки'], ['surface', 'Рядки історії, шторка, діалог'], ['line', 'Роздільники'],
+    ['control-border', 'Межі елементів керування'], ['ink', 'Основний текст'], ['ink-muted', 'Другорядний текст'],
+    ['petal', 'Головна дія, ввімкнений перемикач'], ['petal-pressed', 'petal під час натиску'], ['on-petal', 'Текст на petal'],
+    ['ray', 'Великі плями, смуга прострочення'], ['cone', 'Панель «Остання прогулянка»'], ['on-cone', 'Текст на cone'],
+    ['on-cone-muted', 'Другорядний текст на cone'], ['leaf', 'Посилання, «Записано»'], ['late', 'Текст прострочення'],
+    ['danger', 'Видалення, помилки'], ['focus', 'Кільце фокуса']
+  ];
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
+  const sw = document.getElementById('swatches');
+  for (const [name, usage] of colors) {
+    const card = el('div', 'swatch');
+    const chip = el('div', 'chip'); chip.style.background = `var(--${name})`;
+    const info = el('div', 'info');
+    info.append(el('code', '', name), el('div', 'caption muted', usage));
+    card.append(chip, info); sw.append(card);
+  }
+  const scale = (id, names, make) => {
+    const root = document.getElementById(id);
+    for (const name of names) {
+      const wrap = el('div');
+      wrap.append(make(name), el('div', 'caption muted', name));
+      root.append(wrap);
+    }
+  };
+  scale('spacing', ['space-1', 'space-2', 'space-3', 'space-4', 'space-6', 'space-8', 'tap-min', 'tap-primary'], (n) => {
+    const b = el('div', 'box'); b.style.width = b.style.height = `var(--${n})`; return b;
+  });
+  scale('radius', ['radius-sm', 'radius-md', 'radius-lg', 'radius-pill'], (n) => {
+    const b = el('div', 'r'); b.style.borderRadius = `var(--${n})`; return b;
+  });
+  const paint = (st) => {
+    const n = +st.dataset.n, [minus, plus] = st.querySelectorAll('.step');
+    st.classList.toggle('is-zero', n === 0);
+    st.querySelector('.count').textContent = n;
+    minus.disabled = n === 0; plus.disabled = n === 9;
+  };
+  for (const st of document.querySelectorAll('.stepper')) {
+    paint(st);
+    st.addEventListener('click', (e) => {
+      const b = e.target.closest('.step');
+      if (!b) return;
+      st.dataset.n = Math.max(0, Math.min(9, +st.dataset.n + +b.dataset.d));
+      paint(st);
+    });
+  }
+</script>
+</body>
+</html>

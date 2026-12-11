@@ -1,0 +1,67 @@
+/*
+ * Рутік: токени дизайн-системи. Єдине джерело значень.
+ * Правила використання: README.md поруч.
+ *
+ * Тема одна, світла. Темної теми немає: тло застосунку дорівнює
+ * тлу анімованого логотипа.
+ */
+
+:root {
+  color-scheme: only light;
+
+  /* Поверхні */
+  --ground: #f8f1e4;  /* = тло анімованого логотипа */
+  --surface: #ffffff;
+  --line: #e6dccb;
+  --control-border: #8a7d6c;
+
+  /* Текст на ground і surface */
+  --ink: #2a1810;
+  --ink-muted: #6a5a4c;
+
+  /* Пелюсток: головна дія та лічильники зі значенням від 1 */
+  --petal: #f5b800;
+  --petal-pressed: #dda300;
+  --on-petal: #2a1810;
+  --ray: #d97a00;
+
+  /* Серцевина: панель «Остання прогулянка» */
+  --cone: #3b2417;
+  --on-cone: #f6efe2;
+  --on-cone-muted: #cdbba6;
+
+  /* Значення: завжди разом зі словом */
+  --leaf: #3f6b2a;
+  --late: #a84b00;
+  --danger: #9a2a17;
+  --focus: #2a1810;
+
+  /* Відступи */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --tap-min: 48px;
+  --tap-primary: 64px;
+
+  /* Радіуси */
+  --radius-sm: 8px;
+  --radius-md: 16px;
+  --radius-lg: 28px;
+  --radius-pill: 999px;
+
+  /* Гарнітури (Google Fonts, обидві з українською кирилицею) */
+  --font-display: "Unbounded", "Arial Black", system-ui, sans-serif;
+  --font-text: "Golos Text", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* Стилі тексту */
+.time { font-family: var(--font-display); font-size: 56px; line-height: 56px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.title { font-family: var(--font-display); font-size: 24px; line-height: 30px; font-weight: 600; }
+.action { font-family: var(--font-display); font-size: 17px; line-height: 24px; font-weight: 600; }
+.body { font-family: var(--font-text); font-size: 16px; line-height: 24px; font-weight: 400; }
+.body-strong { font-family: var(--font-text); font-size: 16px; line-height: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.label { font-family: var(--font-text); font-size: 14px; line-height: 20px; font-weight: 500; }
+.caption { font-family: var(--font-text); font-size: 13px; line-height: 18px; font-weight: 400; }

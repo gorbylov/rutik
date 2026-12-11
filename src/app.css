@@ -1,0 +1,32 @@
+/* Спільні стилі. Значення лише з docs/design-system/tokens.css; правила: docs/design-system/README.md */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--ground); color: var(--ink); font-family: var(--font-text); font-size: 16px; line-height: 24px; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+.column { max-width: 480px; min-height: 100dvh; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-8); display: flex; flex-direction: column; gap: var(--space-6); }
+.center { margin: auto 0; display: flex; flex-direction: column; gap: var(--space-6); }
+.muted { color: var(--ink-muted); }
+.late { color: var(--late); }
+.danger { color: var(--danger); }
+p { margin: 0; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap-min); padding: 0 var(--space-6); border-radius: var(--radius-pill); border: 2px solid var(--control-border); background: var(--ground); color: var(--ink); cursor: pointer; text-decoration: none; }
+.btn:active { background: var(--line); }
+.btn:disabled, .btn[aria-disabled='true'] { opacity: 0.35; cursor: default; pointer-events: none; }
+.btn-small { padding: 0 var(--space-4); }
+.btn-block { width: 100%; }
+.btn-primary { width: 100%; min-height: var(--tap-primary); border: 0; background: var(--petal); color: var(--on-petal); }
+.btn-primary:active { background: var(--petal-pressed); }
+.btn-danger { color: var(--danger); }
+.link { color: var(--leaf); text-decoration: underline; text-underline-offset: 3px; background: none; border: 0; padding: 0; min-height: var(--tap-min); cursor: pointer; text-align: left; }
+
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
+.rows { background: var(--surface); border-radius: var(--radius-md); padding: 0 var(--space-4); margin-top: var(--space-2); }
+.field { display: flex; flex-direction: column; gap: var(--space-1); }
+.field input { min-height: var(--tap-min); padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 2px solid var(--control-border); background: var(--ground); }
+.steppers { display: flex; flex-direction: column; gap: var(--space-2); }
+.stack { display: flex; flex-direction: column; gap: var(--space-2); }
+.logo-full { display: block; width: 100%; height: auto; }

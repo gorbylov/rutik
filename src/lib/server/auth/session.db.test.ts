@@ -1,0 +1,44 @@
+import { beforeEach, expect, test } from 'vitest';
+import { addUser, resetDb } from '../../../../test/db';
+import { db } from '../db';
+import { sessions } from '../db/schema';
+import { createSession, deleteSession, validateSession } from './session';
+
+let userId: number;
+beforeEach(async () => {
+	await resetDb();
+	userId = await addUser('yuriy@example.com', 'Юрій');
+});
+
+test('create then validate returns the user; raw token is not stored', async () => {
+	const { token } = await createSession(userId);
+	expect(await validateSession(token)).toMatchObject({ id: userId, email: 'yuriy@example.com', displayName: 'Юрій', pictureUrl: null });
+	const rows = await db.select().from(sessions);
+	expect(rows[0].id).not.toBe(token);
+	expect(rows[0].id).toHaveLength(64);
+});
+
+test.each([undefined, '', 'garbage', 'a'.repeat(500)])('bad token %j is null, not an error', async (t) => {
+	expect(await validateSession(t)).toBeNull();
+});
+
+test('expired session is null and removed', async () => {
+	const { token } = await createSession(userId, new Date('2026-01-01T00:00:00Z'));
+	expect(await validateSession(token, new Date('2026-04-02T00:00:00Z'))).toBeNull();
+	expect(await db.select().from(sessions)).toHaveLength(0);
+});
+
+test('session is extended when under 60 days remain', async () => {
+	const { token, expiresAt } = await createSession(userId, new Date('2026-01-01T00:00:00Z'));
+	expect(expiresAt).toEqual(new Date('2026-04-01T00:00:00Z'));
+	await validateSession(token, new Date('2026-01-20T00:00:00Z'));
+	expect((await db.select().from(sessions))[0].expiresAt).toEqual(new Date('2026-04-01T00:00:00Z'));
+	await validateSession(token, new Date('2026-02-15T00:00:00Z'));
+	expect((await db.select().from(sessions))[0].expiresAt).toEqual(new Date('2026-05-16T00:00:00Z'));
+});
+
+test('deleteSession logs out', async () => {
+	const { token } = await createSession(userId);
+	await deleteSession(token);
+	expect(await validateSession(token)).toBeNull();
+});

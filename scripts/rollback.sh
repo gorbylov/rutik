@@ -68,7 +68,7 @@ fi
 
 ssh "$SSH_HOST" bash -s -- "$REMOTE_DIR" "$PREV_TAG" "$MODE" "$BACKUP_FILE" <<'REMOTE'
 set -euo pipefail
-dir=$1 prev=$2 mode=$3 backup=$4
+dir=$1 prev=$2 mode=$3 backup=${4:-}
 cd "$dir"
 dc() { docker compose --env-file .env.production "$@"; }
 

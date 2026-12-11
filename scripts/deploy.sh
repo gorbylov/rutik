@@ -376,9 +376,9 @@ step "Прибираю старі теги ${IMAGE} в реєстрі та ст�
 # сміття реєстр перезапускається, інакше він «пам'ятає» видалені шари.
 if [[ "$REGISTRY_KEEP" == "0" ]]; then
   warn "REGISTRY_KEEP=0: чистку реєстру пропущено"
-elif ssh "$SSH_HOST" bash -s -- "$REGISTRY_REMOTE_DIR" "$REGISTRY_PORT" "$REGISTRY_KEEP" "$GIT_SHA" "${PREV_TAG:-}" "$IMAGE" <<'REMOTE'
+elif ssh "$SSH_HOST" bash -s -- "$REGISTRY_REMOTE_DIR" "$REGISTRY_PORT" "$REGISTRY_KEEP" "$GIT_SHA" "$IMAGE" "${PREV_TAG:-}" <<'REMOTE'
 set -euo pipefail
-reg_dir=$1 port=$2 keep_n=$3 cur=$4 prev=$5 repo=$6
+reg_dir=$1 port=$2 keep_n=$3 cur=$4 repo=$5 prev=${6:-}  # prev порожній при першому розгортанні: ssh губить порожні аргументи
 reg() { docker compose -f "$reg_dir/docker-compose.yml" exec -T registry "$@" </dev/null; }
 accept='Accept: application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json'
 dir="/var/lib/registry/docker/registry/v2/repositories/$repo/_manifests/tags"
@@ -422,7 +422,7 @@ if [[ "$BACKUPS_KEEP" != "0" ]]; then
 set -euo pipefail
 dir=$1 keep=$2
 pinned=$(grep -E '^BACKUP_FILE=' "$dir/deploy-state.env" | cut -d= -f2- || true)
-ls -1t "$dir"/backups/rutik-pg-*.sql.gz 2>/dev/null | tail -n +$((keep + 1)) | while IFS= read -r f; do
+{ ls -1t "$dir"/backups/rutik-pg-*.sql.gz 2>/dev/null || true; } | tail -n +$((keep + 1)) | while IFS= read -r f; do
   [[ "$f" == "$pinned" ]] && continue
   rm -f -- "$f"
 done

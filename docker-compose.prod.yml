@@ -1,0 +1,153 @@
+# Продакшн-розгортання «Рутіка» на VPS поруч зі спільним Traefik (за зразком snaha).
+#
+# Власного проксі не піднімаємо: контейнер app приєднується до наявної зовнішньої
+# мережі `traefik`, сертифікат видає її резолвер `mytlschallenge`.
+#
+# Запуск на сервері (робить scripts/deploy.sh):
+#   cd /home/server/rutik
+#   docker compose --env-file .env.production up -d
+#
+# Єдине джерело змінних — `.env.production`. Кожна змінна контейнера записана
+# нижче як `KEY: ${KEY}`: жодних складених рядків і значень за замовчуванням
+# на боці compose.
+#
+# Образ береться з приватного реєстру на самому VPS (127.0.0.1:5000, у /etc/hosts
+# це `registry.me`). `IMAGE_TAG` — короткий SHA коміту, тож відкат зводиться до
+# `IMAGE_TAG=<попередній> docker compose up -d` (scripts/rollback.sh).
+
+name: rutik
+
+# Без обмеження журнали Docker ростуть на VPS без меж: до 5 файлів по 10 МБ.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Міграції бази застосовує сам застосунок під час старту (hooks.server.ts → init),
+  # тому окремого одноразового сервісу міграцій тут немає.
+  app:
+    image: registry.me:5000/rutik-app:${IMAGE_TAG}
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      NODE_ENV: ${NODE_ENV}
+      PORT: ${PORT}
+      ORIGIN: ${ORIGIN}
+      DATABASE_URL: ${DATABASE_URL}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      ALLOWED_EMAILS: ${ALLOWED_EMAILS}
+      SLACK_WEBHOOK_URL: ${SLACK_WEBHOOK_URL}
+      TZ: ${TZ}
+      SLOT_DEFAULTS: ${SLOT_DEFAULTS}
+      REMINDER_GRACE_MIN: ${REMINDER_GRACE_MIN}
+      QUIET_HOURS: ${QUIET_HOURS}
+      MISSED_BUSINESS_SHIFT_MIN: ${MISSED_BUSINESS_SHIFT_MIN}
+      MAX_WALK_INTERVAL_MIN: ${MAX_WALK_INTERVAL_MIN}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      # traefik: вхідний трафік і вихід у мережу (Google, Slack); backend: база.
+      - traefik
+      - backend
+    healthcheck:
+      # /login відкрита без сесії й відповідає 200 лише коли застосунок стартував
+      # (а отже, пройшли перевірка налаштувань і міграції).
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/login"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    labels:
+      traefik.enable: "true"
+      # Кілька мереж: кажемо Traefik, через яку звертатися.
+      traefik.docker.network: "traefik"
+      traefik.http.routers.rutik.rule: "Host(`${DOMAIN}`)"
+      traefik.http.routers.rutik.entrypoints: "websecure"
+      traefik.http.routers.rutik.tls.certresolver: "mytlschallenge"
+      traefik.http.routers.rutik.middlewares: "rutik-headers@docker"
+      traefik.http.services.rutik.loadbalancer.server.port: "3000"
+      traefik.http.middlewares.rutik-headers.headers.stsSeconds: "31536000"
+      traefik.http.middlewares.rutik-headers.headers.stsIncludeSubdomains: "true"
+      traefik.http.middlewares.rutik-headers.headers.stsPreload: "false"
+      traefik.http.middlewares.rutik-headers.headers.forceSTSHeader: "true"
+      traefik.http.middlewares.rutik-headers.headers.contentTypeNosniff: "true"
+      traefik.http.middlewares.rutik-headers.headers.referrerPolicy: "strict-origin-when-cross-origin"
+      traefik.http.middlewares.rutik-headers.headers.customFrameOptionsValue: "DENY"
+
+  # Раз на добу зберігає копію бази в том backups і лишає 14 найновіших.
+  # (scripts/deploy.sh додатково робить копію перед кожним розгортанням у ~/rutik/backups.)
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+    volumes:
+      - backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+    healthcheck:
+      # Сервіс живий, доки працює його цикл.
+      test: ["CMD-SHELL", "pgrep -f 'sleep 86400' >/dev/null || pgrep pg_dump >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          file="/backups/rutik-$$(date +%Y-%m-%d_%H%M).sql.gz"
+          # Спершу дамп у звичайний файл: так видно, чи pg_dump справді вдався і чи файл не порожній.
+          if pg_dump --clean --if-exists -h postgres -f "$$file.dump" \
+            && [ -s "$$file.dump" ] \
+            && gzip -c "$$file.dump" > "$$file.part" \
+            && mv "$$file.part" "$$file"; then
+            echo "Резервну копію збережено: $$file"
+            ls -1t /backups/rutik-*.sql.gz | tail -n +15 | xargs -r rm --
+          else
+            echo "Резервна копія не вдалася, попередні копії лишаються" >&2
+          fi
+          rm -f "$$file.dump" "$$file.part"
+          sleep 86400
+        done
+
+networks:
+  # Мережу створив спільний Traefik; ми лише приєднуємося.
+  traefik:
+    external: true
+  # Приватна мережа проєкту для app ↔ postgres, без виходу назовні.
+  backend:
+    name: rutik_backend
+    internal: true
+
+volumes:
+  postgres-data:
+  backups:

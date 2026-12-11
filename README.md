@@ -43,10 +43,11 @@ npm run check       # типи
 | `GOOGLE_CLIENT_SECRET` | обов'язкова | секрет OAuth-клієнта Google |
 | `ALLOWED_EMAILS` | обов'язкова | хто має доступ: `адреса=Ім'я` через кому; ім'я необов'язкове (тоді береться з Google) |
 | `SLACK_WEBHOOK_URL` | обов'язкова | адреса Incoming Webhook каналу Slack |
-| `DATABASE_URL` | обов'язкова | рядок підключення до PostgreSQL; на сервері складається сам із `POSTGRES_PASSWORD` |
-| `ORIGIN` | обов'язкова | публічна адреса застосунку; на сервері складається сама з `DOMAIN` |
-| `DOMAIN` | лише сервер | домен, для якого Caddy отримує сертифікат |
-| `POSTGRES_PASSWORD` | лише сервер | пароль бази; лише літери й цифри |
+| `DATABASE_URL` | обов'язкова | рядок підключення до PostgreSQL; на сервері хост `postgres` і пароль із `POSTGRES_PASSWORD` |
+| `ORIGIN` | обов'язкова | публічна адреса застосунку; на сервері `https://` + `DOMAIN` |
+| `DOMAIN` | лише сервер | домен, за яким Traefik маршрутизує запити й отримує сертифікат |
+| `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` | лише сервер | користувач, назва й пароль бази; пароль лише з літер і цифр |
+| `NODE_ENV`, `PORT` | лише сервер | `production` і `3000` |
 | `TZ` | `Europe/Kyiv` | часовий пояс, у якому рахуються дні й показується час |
 | `SLOT_DEFAULTS` | `08:00,14:00,20:00` | очікуваний час трьох прогулянок, доки немає п'яти днів історії |
 | `REMINDER_GRACE_MIN` | `30` | через скільки хвилин після очікуваного часу надсилати нагадування |
@@ -75,48 +76,74 @@ npm run check       # типи
 2. [api.slack.com/apps](https://api.slack.com/apps) → «Create New App» → «Incoming Webhooks» → увімкнути → «Add New Webhook to Workspace» → обрати канал.
 3. Адресу webhook записати у `.env` як `SLACK_WEBHOOK_URL`. Ця адреса є секретом: хто її знає, той може писати в канал.
 
-### 3. Сервер і домен
+### 3. Домен
 
-1. VPS із Docker і Docker Compose, відкриті порти 80 і 443.
-2. A-запис домену на адресу сервера.
+A-запис домену має вказувати на VPS. Сам сервер уже налаштований: на ньому працюють спільний Traefik
+(порти 80 і 443, мережа Docker `traefik`, сертифікати Let's Encrypt) і приватний реєстр образів.
 
 ## Розгортання
 
-```sh
-git clone <адреса-репозиторію> rutik && cd rutik
-cp .env.example .env    # заповнити GOOGLE_*, ALLOWED_EMAILS, SLACK_WEBHOOK_URL, DOMAIN, POSTGRES_PASSWORD
-docker compose up -d --build
-```
+Розгортання влаштоване так само, як у сусіднього проєкту snaha на тому ж VPS:
 
-Рядки `DATABASE_URL` і `ORIGIN` у `.env` на сервері можна лишити як є: `docker-compose.yml` підставляє свої.
-Caddy сам отримає сертифікат для `DOMAIN`. Журнал застосунку: `docker compose logs -f app`.
+- образ збирається локально й пушиться у приватний реєстр на VPS через SSH-тунель (`registry.me:5000`);
+- на сервері в `/home/server/rutik` лежать `docker-compose.yml` (копія `docker-compose.prod.yml`) і `.env.production`;
+- власного проксі немає: контейнер `app` приєднується до мережі `traefik`, маршрут і сертифікат задаються мітками;
+- база живе в приватній мережі `rutik_backend` без виходу назовні;
+- перед кожним розгортанням робиться копія бази і знімок конфігурації, щоб було куди відкотитися.
 
-Файл `.env` містить секрети. Він не потрапляє в репозиторій, і його не варто нікуди копіювати.
-
-### Оновлення
+Один раз на своєму комп'ютері:
 
 ```sh
-git pull
-docker compose up -d --build
+cp .env.production.example .env.production   # заповнити DOMAIN, ORIGIN, пароль бази, GOOGLE_*, ALLOWED_EMAILS, SLACK_WEBHOOK_URL
+grep registry.me /etc/hosts                  # має бути рядок: 127.0.0.1 ... registry.me
 ```
+
+Файл `.env.production` містить секрети. Він не потрапляє в репозиторій; на сервер його відвозить скрипт (права 600).
+
+Розгортання й кожне наступне оновлення:
+
+```sh
+git push origin main        # скрипт розгортає лише те, що є в origin/main
+./scripts/deploy.sh
+```
+
+Скрипт перевіряє `.env.production`, чистоту дерева git, типи й модульні тести, збирає образ `linux/amd64`,
+пушить його, зберігає знімок і копію бази, застосовує compose і чекає, доки `postgres`, `app` і `backup`
+стануть healthy. Наприкінці лишає в реєстрі 5 останніх образів `rutik-app` (образи інших проєктів не чіпає).
+
+Журнал застосунку: `ssh heatzner 'cd ~/rutik && docker compose --env-file .env.production logs -f app'`.
+
+### Відкат
+
+```sh
+./scripts/rollback.sh            # показує стан і план, нічого не змінює
+./scripts/rollback.sh --tag      # попередній образ, база як є
+./scripts/rollback.sh --restore  # відновити копію бази цього розгортання і попередній образ
+```
+
+`--restore` повертає базу до стану перед розгортанням: записи, зроблені після нього, зникнуть
+(перед відновленням скрипт зберігає страхувальну копію поточної бази).
 
 ### Резервні копії
 
-Сервіс `backup` раз на добу зберігає копію бази в том `backups` і тримає 14 найновіших.
+Копій дві:
+
+- перед кожним розгортанням: `/home/server/rutik/backups/rutik-pg-<дата>.sql.gz` на VPS (лишаються 20 останніх);
+- щодня: сервіс `backup` пише в том Docker `rutik_backups` і тримає 14 найновіших.
 
 ```sh
-docker compose exec backup ls -1t /backups        # список копій
+ssh heatzner 'cd ~/rutik && docker compose --env-file .env.production exec backup ls -1t /backups'
 ```
 
-Відновлення (поточні дані буде замінено даними з копії):
+Відновлення щоденної копії (поточні дані буде замінено даними з копії):
 
 ```sh
-docker compose exec -T backup sh -c 'gunzip -c /backups/<файл>.sql.gz | psql -h db -U rutik rutik'
+ssh heatzner "cd ~/rutik && docker compose --env-file .env.production exec -T backup sh -c 'gunzip -c /backups/<файл>.sql.gz | psql -h postgres'"
 ```
 
-Том `backups` лежить на тому самому сервері, тож від втрати сервера він не рятує.
+Обидві копії лежать на тому самому сервері, тож від втрати сервера вони не рятують.
 Час від часу варто забирати свіжу копію до себе:
 
 ```sh
-docker compose cp backup:/backups ./backups
+scp heatzner:rutik/backups/<файл>.sql.gz .
 ```

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
+	import logo from '#lib/assets/rutik-round.webp';
 	import { refreshWhenReachable } from '#lib/client/refresh.ts';
 	import EditSheet from '#lib/components/EditSheet.svelte';
 	import ProfileMenu from '#lib/components/ProfileMenu.svelte';
@@ -52,7 +53,7 @@
 
 <div class="topbar">
 	<div class="brand">
-		<span class="logo-round"><img src="/rutik.gif" alt="" /></span>
+		<span class="logo-round"><img src={logo} alt="" width="72" height="72" /></span>
 		<h1 class="title">Рутік</h1>
 	</div>
 	{#if data.user}<ProfileMenu user={data.user} />{/if}
@@ -134,8 +135,7 @@
 	h1, h2 { margin: 0; }
 	.brand { display: flex; align-items: center; gap: var(--space-3); }
 	.logo-round { width: 72px; height: 72px; flex: none; border-radius: 50%; overflow: hidden; }
-	/* кадр 300×300 навколо квітки з ролика 640×360 */
-	.logo-round img { display: block; height: 86.4px; margin: -2.4px 0 0 -41.3px; }
+	.logo-round img { display: block; width: 100%; height: 100%; }
 	.hero { background: var(--cone); color: var(--on-cone); border-radius: var(--radius-lg); padding: var(--space-6); }
 	.hero .label, .hero .caption { color: var(--on-cone-muted); }
 	.hero .time { margin: var(--space-2) 0; }

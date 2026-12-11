@@ -10,10 +10,23 @@
 		<link rel="apple-touch-icon" href="/icon-192.png" />
 		<link rel="preconnect" href="https://fonts.googleapis.com" />
 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-		<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@600;700&display=swap" rel="stylesheet" />
+		<!-- Шрифти не блокують перший показ: спершу сторінка системним шрифтом, потім підміна. -->
+		<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+		<noscript><link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@600;700&display=swap" rel="stylesheet" /></noscript>
+		<!-- Прелоадер: видно одразу з HTML, його прибирає +layout.svelte після запуску застосунку.
+		     Якщо скрипт не запустився, він сам зникає за 8 с; без JavaScript його немає взагалі. -->
+		<style>
+			#preloader { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: #f8f1e4; animation: preloader-out 0.2s 8s forwards; }
+			#preloader i { width: 56px; height: 56px; border-radius: 50%; border: 6px solid #f5b800; border-top-color: #3b2417; animation: preloader-spin 0.9s linear infinite; }
+			@keyframes preloader-spin { to { transform: rotate(360deg); } }
+			@keyframes preloader-out { to { opacity: 0; visibility: hidden; } }
+			@media (prefers-reduced-motion: reduce) { #preloader i { animation-duration: 2.4s; } }
+		</style>
+		<noscript><style>#preloader { display: none; }</style></noscript>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">
+		<div id="preloader" role="status" aria-label="Завантаження"><i></i></div>
 		<div style="display: contents">%sveltekit.body%</div>
 	</body>
 </html>

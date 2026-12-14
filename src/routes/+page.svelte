@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import logo from '#lib/assets/rutik-round.webp';
+	import { submitOutcome } from '#lib/client/addForm.ts';
 	import { refreshWhenReachable } from '#lib/client/refresh.ts';
 	import AccidentSheet from '#lib/components/AccidentSheet.svelte';
 	import DayCells from '#lib/components/DayCells.svelte';
@@ -11,8 +12,8 @@
 	import ProfileMenu from '#lib/components/ProfileMenu.svelte';
 	import Stepper from '#lib/components/Stepper.svelte';
 	import type { AccidentView, WalkView } from '#lib/server/walks/view.ts';
-	import { placeInto, type Place } from '#lib/walks/accidents.ts';
-	import { marks, marksLabel, sinceText } from '#lib/walks/format.ts';
+	import { accidentLabel, placeInto, type Place } from '#lib/walks/accidents.ts';
+	import { marks, sinceText } from '#lib/walks/format.ts';
 	import type { PageProps } from './$types';
 
 	const DEFAULT_PEE = 2;
@@ -34,8 +35,11 @@
 	let notice: { text: string; error: boolean } | null = $state(null);
 	let freshId: number | null = $state(null);
 	let busy = $state(false);
+	let recordButton: HTMLButtonElement | undefined = $state();
 	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
+	// Запис неможливий: іде запит або в режимі «вдома» обидва лічильники на нулі.
+	const blocked = $derived(busy || (home && pee + poo === 0));
 	const late = $derived(now > Date.parse(data.nextAt));
 	const sincePee = $derived(data.lastPeeAt ? sinceText(now - Date.parse(data.lastPeeAt)) : null);
 
@@ -101,9 +105,9 @@
 		{#if data.accidents.length}
 			<div class="homes">
 				{#each data.accidents as accident (accident.id)}
-					<button type="button" class="home-chip label" class:fresh={accident.id === freshAccidentId} aria-label="Змінити запис «вдома» о {accident.time}" onclick={() => (editingAccident = accident)}>
+					<button type="button" class="home-chip label" class:fresh={accident.id === freshAccidentId} aria-label={accidentLabel(accident)} onclick={() => (editingAccident = accident)}>
 						😤 {placeInto(accident.place)} {accident.time}
-						<span role="img" aria-label={marksLabel(accident)}>{marks(accident)}</span>
+						<span>{marks(accident)}</span>
 					</button>
 				{/each}
 			</div>
@@ -114,36 +118,29 @@
 		method="POST"
 		action={home ? '?/accident' : '?/walk'}
 		class="add"
-		use:enhance={() => {
+		use:enhance={({ cancel }) => {
+			// Кнопка лише позначена неактивною (aria-disabled), щоб не губити фокус; повторне надсилання зупиняємо тут.
+			if (blocked) return cancel();
 			busy = true;
 			const wasHome = home;
 			return async ({ result, update }) => {
 				busy = false;
-				if (result.type === 'success') {
-					const done = result.data as { created: boolean; time: string; place?: Place };
-					// Після запису «вдома» перемикач завжди вимикається: наступний запис має бути прогулянкою.
+				const outcome = submitOutcome(wasHome, result);
+				if (outcome.reset) {
+					// Після запису перемикач завжди вимикається: наступний запис має бути прогулянкою.
 					home = false;
 					pee = DEFAULT_PEE;
 					poo = DEFAULT_POO;
 					place = 'floor';
+					const hadFocus = document.activeElement === recordButton;
 					await update({ reset: false });
 					now = Date.now();
-					if (wasHome && done.created) {
-						freshAccidentId = data.accidents.at(-1)?.id ?? null;
-						show(`Записано: ${placeInto(done.place ?? 'floor')} о ${done.time}`);
-					} else if (wasHome) {
-						show('Запис «вдома» вже зроблено хвилину тому.', true);
-					} else if (done.created) {
-						freshId = data.cells.findLast((c) => c.kind === 'walk')?.walk.id ?? null;
-						show(`Записано о ${done.time}`);
-					} else {
-						show('Прогулянку вже записано хвилину тому.', true);
-					}
-				} else if (result.type === 'failure') {
-					show(String((result.data as { message?: string })?.message ?? 'Не вдалося зберегти.'), true);
-				} else {
-					show("Не вдалося зберегти. Перевірте з'єднання і натисніть ще раз.", true);
+					// Після успішної дії SvelteKit скидає фокус на початок сторінки; повертаємо його на кнопку.
+					if (hadFocus) setTimeout(() => recordButton?.focus({ preventScroll: true }));
 				}
+				if (outcome.fresh === 'accident') freshAccidentId = data.accidents.at(-1)?.id ?? null;
+				if (outcome.fresh === 'walk') freshId = data.cells.findLast((c) => c.kind === 'walk')?.walk.id ?? null;
+				show(outcome.notice.text, outcome.notice.error);
 			};
 		}}
 	>
@@ -156,12 +153,12 @@
 			<Stepper name="poo" emoji="💩" label="как" bind:value={poo} angry={home} />
 		</div>
 		<div class="add-row">
-			<HomeSwitch bind:checked={home} onchange={toggleHome} />
-			{#if home}
-				<button class="btn btn-primary is-angry action" disabled={busy || pee + poo === 0}><span class="face" aria-hidden="true">😤</span>Нашкодила вдома</button>
-			{:else}
-				<button class="btn btn-primary action" disabled={busy}>Рутік вигуляна</button>
-			{/if}
+			<!-- Поки йде запит, перемикач неактивний: відповідь скине форму, і вибір загубився б. -->
+			<HomeSwitch bind:checked={home} disabled={busy} onchange={toggleHome} />
+			<!-- Одна кнопка на обидва стани: фокус лишається на ній після запису. -->
+			<button bind:this={recordButton} class="btn btn-primary action" class:is-angry={home} aria-disabled={blocked}>
+				{#if home}<span class="face" aria-hidden="true">😤</span>Нашкодила вдома{:else}Рутік вигуляна{/if}
+			</button>
 		</div>
 	</form>
 </div>
@@ -187,7 +184,9 @@
 	.face { display: inline-block; font-size: 24px; line-height: 1; margin-right: var(--space-2); transform-origin: 50% 80%; animation: huff 600ms ease-in-out 2; }
 	@keyframes huff { 0%, 100% { transform: rotate(0) scale(1); } 25% { transform: rotate(-12deg) scale(1.15); } 75% { transform: rotate(12deg) scale(1.15); } }
 	.homes { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
-	.home-chip { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: 0 var(--space-3); border-radius: var(--radius-pill); border: 2px solid var(--danger); background: none; color: var(--danger); cursor: pointer; }
+	/* Видима висота 36px, зона дотику 48px. */
+	.home-chip::before { content: ''; position: absolute; inset: -8px 0; }
+	.home-chip { position: relative; display: inline-flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: 0 var(--space-3); border-radius: var(--radius-pill); border: 2px solid var(--danger); background: none; color: var(--danger); cursor: pointer; }
 	.home-chip.fresh { animation: appear 150ms ease-out; }
 	@keyframes appear { from { opacity: 0; transform: translateY(-4px); } }
 	@media (prefers-reduced-motion: reduce) { .face, .home-chip.fresh { animation: none; } }

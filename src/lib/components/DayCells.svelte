@@ -1,7 +1,8 @@
 <script lang="ts">
 	// Комірки дня: записані прогулянки й приблизний час наступних.
 	import type { CellView, WalkView } from '#lib/server/walks/view.ts';
-	import { marks, marksLabel } from '#lib/walks/format.ts';
+	import { walkLabel } from '#lib/walks/accidents.ts';
+	import { marks } from '#lib/walks/format.ts';
 
 	let { cells, now, freshId = null, onedit }: {
 		cells: CellView[]; now: number; freshId?: number | null; onedit: (walk: WalkView) => void;
@@ -11,11 +12,11 @@
 <div class="cells">
 	{#each cells as cell, i (cell.kind === 'walk' ? `w${cell.walk.id}` : `e${i}`)}
 		{#if cell.kind === 'walk'}
-			<button type="button" class="cell" class:fresh={cell.walk.id === freshId} aria-label="Змінити прогулянку о {cell.walk.time}" onclick={() => onedit(cell.walk)}>
+			<button type="button" class="cell" class:fresh={cell.walk.id === freshId} aria-label={walkLabel(cell.walk)} onclick={() => onedit(cell.walk)}>
 				<span class="action">{cell.walk.time}</span>
 				<span class="caption muted">{cell.walk.userName}</span>
 				{#if marks(cell.walk)}
-					<span class="marks" role="img" aria-label={marksLabel(cell.walk)}>{marks(cell.walk)}</span>
+					<span class="marks">{marks(cell.walk)}</span>
 				{:else}
 					<span class="caption muted">без справ</span>
 				{/if}

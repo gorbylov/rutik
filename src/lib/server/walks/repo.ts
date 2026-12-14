@@ -4,27 +4,17 @@ import { addDays, dayStartMin, dogDate, dogDayStart } from '../../walks/time';
 import { SLOT_NAMES, type Settings, type Slot, type Walk } from '../../walks/types';
 import { accidentsBetween, type AccidentRow } from '../accidents/repo';
 import { db } from '../db';
+import { validateCounts, WalkInputError } from '../input';
 import { homeAccidents, remindersSent, users, walks } from '../db/schema';
+
+// Старі імпорти з цього модуля лишаються чинними.
+export { MAX_COUNT, validateCounts, WalkInputError } from '../input';
 
 export type WalkRow = Walk & { userName: string };
 
-/** Недопустимі значення від користувача; сторінка відповідає на це кодом 400. */
-export class WalkInputError extends Error {}
-
-export const MAX_COUNT = 9;
 export const DAYS_PER_PAGE = 7;
 const DOUBLE_TAP_MS = 60_000;
 const RECENT_DAYS = 15;
-
-function count(value: unknown): number {
-	const n = typeof value === 'number' ? value : typeof value === 'string' && /^\d$/.test(value) ? +value : NaN;
-	if (!Number.isInteger(n) || n < 0 || n > MAX_COUNT) throw new WalkInputError('Кількість має бути від 0 до 9.');
-	return n;
-}
-
-export function validateCounts(pee: unknown, poo: unknown): { peeCount: number; pooCount: number } {
-	return { peeCount: count(pee), pooCount: count(poo) };
-}
 
 const walkColumns = {
 	id: walks.id, walkedAt: walks.walkedAt, userId: walks.userId,

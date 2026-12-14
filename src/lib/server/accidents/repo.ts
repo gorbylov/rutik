@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gt, gte, lt, lte, sql } from 'drizzle-orm';
 import { isPlace, type Accident, type Place } from '../../walks/accidents';
 import { db } from '../db';
 import { homeAccidents, users } from '../db/schema';
-import { WalkInputError, validateCounts } from '../walks/repo';
+import { WalkInputError, validateCounts } from '../input';
 
 export type AccidentRow = Accident & { userName: string };
 

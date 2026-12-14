@@ -1,14 +1,24 @@
 <script lang="ts">
 	// Де саме сталося: одне з трьох місць. Значення йде у форму прихованим полем.
-	import { PLACES, placeName, type Place } from '#lib/walks/accidents.ts';
+	import { PLACES, nextPlace, placeName, type Place } from '#lib/walks/accidents.ts';
 
 	let { name = 'place', value = $bindable('floor') }: { name?: string; value?: Place } = $props();
+	let group: HTMLDivElement | undefined = $state();
+
+	// Як у справжньої групи перемикачів: Tab заходить на обране, стрілки рухають вибір і фокус.
+	function onkeydown(e: KeyboardEvent) {
+		const next = nextPlace(value, e.key);
+		if (!next) return;
+		e.preventDefault();
+		value = next;
+		group?.querySelector<HTMLButtonElement>(`[data-place="${next}"]`)?.focus();
+	}
 </script>
 
-<div class="places" role="radiogroup" aria-label="Де саме">
+<div class="places" role="radiogroup" aria-label="Де саме" bind:this={group}>
 	<input type="hidden" {name} {value} />
 	{#each PLACES as place}
-		<button type="button" class="place label" role="radio" aria-checked={place === value} onclick={() => (value = place)}>{placeName(place)}</button>
+		<button type="button" class="place label" role="radio" aria-checked={place === value} tabindex={place === value ? 0 : -1} data-place={place} {onkeydown} onclick={() => (value = place)}>{placeName(place)}</button>
 	{/each}
 </div>
 

@@ -2,7 +2,7 @@
 import { fail, type ActionFailure } from '@sveltejs/kit';
 import { parseLocalInput } from '../../walks/time';
 import { config } from '../config';
-import { WalkInputError } from '../walks/repo';
+import { WalkInputError } from '../input';
 import { deleteAccident, updateAccident, validateAccident } from './repo';
 
 type Result = { ok: true } | ActionFailure<{ message: string }>;

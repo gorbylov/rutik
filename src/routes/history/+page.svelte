@@ -1,11 +1,14 @@
 <script lang="ts">
+	import AccidentRow from '#lib/components/AccidentRow.svelte';
+	import AccidentSheet from '#lib/components/AccidentSheet.svelte';
 	import EditSheet from '#lib/components/EditSheet.svelte';
 	import WalkRow from '#lib/components/WalkRow.svelte';
-	import type { WalkView } from '#lib/server/walks/view.ts';
+	import type { AccidentView, WalkView } from '#lib/server/walks/view.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	let editing: WalkView | null = $state(null);
+	let editingAccident: AccidentView | null = $state(null);
 </script>
 
 <svelte:head>
@@ -19,15 +22,19 @@
 
 {#each data.days as day}
 	<section>
-		<h2 class="label muted">{day.title}, {day.count} з 3</h2>
+		<h2 class="label muted">{day.title}, {day.count} з 3{day.homeCount ? `, вдома ${day.homeCount}` : ''}</h2>
 		<div class="rows">
 			{#each day.entries as entry (entry.kind + entry.id)}
-				{#if entry.kind === 'walk'}<WalkRow walk={entry} onedit={(w) => (editing = w)} />{/if}
+				{#if entry.kind === 'walk'}
+					<WalkRow walk={entry} onedit={(w) => (editing = w)} />
+				{:else}
+					<AccidentRow accident={entry} onedit={(a) => (editingAccident = a)} />
+				{/if}
 			{/each}
 		</div>
 	</section>
 {:else}
-	<p class="body muted">Прогулянок ще немає.</p>
+	<p class="body muted">Записів ще немає.</p>
 {/each}
 
 {#if data.pages > 1}
@@ -47,6 +54,7 @@
 {/if}
 
 <EditSheet bind:walk={editing} maxLocalInput={data.maxLocalInput} />
+<AccidentSheet bind:accident={editingAccident} maxLocalInput={data.maxLocalInput} />
 
 <style>
 	h1, h2 { margin: 0; }

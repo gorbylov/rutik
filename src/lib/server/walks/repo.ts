@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gt, gte, inArray, lt, lte, sql } from 'drizzle-orm'
 import { addDays, dayStartMin, dogDate, dogDayStart } from '../../walks/time';
 import { SLOT_NAMES, type Settings, type Slot, type Walk } from '../../walks/types';
 import { db } from '../db';
-import { remindersSent, users, walks } from '../db/schema';
+import { homeAccidents, remindersSent, users, walks } from '../db/schema';
 
 export type WalkRow = Walk & { userName: string };
 
@@ -85,15 +85,14 @@ export async function recentWalks(now: Date, s: Settings): Promise<WalkRow[]> {
 		.orderBy(asc(walks.walkedAt), asc(walks.id));
 }
 
-/** Час останньої прогулянки з хоча б одним «пісь». */
+/** Час останнього «пісь» будь-де: на прогулянці чи вдома. */
 export async function lastPeeAt(): Promise<Date | null> {
-	const [row] = await db
-		.select({ walkedAt: walks.walkedAt })
-		.from(walks)
-		.where(gt(walks.peeCount, 0))
-		.orderBy(desc(walks.walkedAt))
-		.limit(1);
-	return row?.walkedAt ?? null;
+	const [[walk], [accident]] = await Promise.all([
+		db.select({ at: walks.walkedAt }).from(walks).where(gt(walks.peeCount, 0)).orderBy(desc(walks.walkedAt)).limit(1),
+		db.select({ at: homeAccidents.happenedAt }).from(homeAccidents).where(gt(homeAccidents.peeCount, 0)).orderBy(desc(homeAccidents.happenedAt)).limit(1)
+	]);
+	if (!walk || !accident) return walk?.at ?? accident?.at ?? null;
+	return walk.at > accident.at ? walk.at : accident.at;
 }
 
 /** Сторінка історії: 7 «собачих днів» із прогулянками, від найновіших. */

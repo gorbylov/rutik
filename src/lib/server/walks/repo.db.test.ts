@@ -3,6 +3,7 @@ import { addUser, resetDb } from '../../../../test/db';
 import { S, k } from '../../walks/testkit';
 import { db } from '../db';
 import { walks } from '../db/schema';
+import { createAccident } from '../accidents/repo';
 import {
 	WalkInputError, createWalk, deleteWalk, historyPage, lastPeeAt, markReminderSent, recentWalks,
 	sentReminderKeys, updateWalk, validateCounts
@@ -102,4 +103,15 @@ test('reminder keys: first mark wins', async () => {
 	expect(await markReminderSent('2026-12-10', 0, new Date())).toBe(true);
 	expect(await sentReminderKeys(['2026-12-11', '2026-12-12'])).toEqual(new Set(['2026-12-11:2']));
 	expect(await sentReminderKeys([])).toEqual(new Set());
+});
+
+test('lastPeeAt is the later of a walk pee and a home pee; a home poo does not count', async () => {
+	const t = (h: number) => new Date(Date.UTC(2026, 11, 14, h));
+	await createWalk({ userId: u1, peeCount: 1, pooCount: 0, now: t(8) });
+	await createAccident({ userId: u1, place: 'floor', peeCount: 0, pooCount: 1, now: t(10) });
+	expect(await lastPeeAt()).toEqual(t(8));
+	await createAccident({ userId: u1, place: 'sofa', peeCount: 1, pooCount: 0, now: t(12) });
+	expect(await lastPeeAt()).toEqual(t(12));
+	await createWalk({ userId: u1, peeCount: 2, pooCount: 0, now: t(14) });
+	expect(await lastPeeAt()).toEqual(t(14));
 });

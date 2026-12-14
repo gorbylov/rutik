@@ -37,6 +37,28 @@ export const walks = pgTable(
 	]
 );
 
+/** «Сталося вдома». Окрема таблиця: прогноз, нагадування й «N з 3» читають лише walks. */
+export const homeAccidents = pgTable(
+	'home_accidents',
+	{
+		id: serial('id').primaryKey(),
+		happenedAt: ts('happened_at').notNull(),
+		userId: integer('user_id').notNull().references(() => users.id),
+		place: text('place').notNull(),
+		peeCount: smallint('pee_count').notNull(),
+		pooCount: smallint('poo_count').notNull(),
+		createdAt: ts('created_at').notNull(),
+		updatedAt: ts('updated_at').notNull()
+	},
+	(t) => [
+		index('home_accidents_happened_at_idx').on(t.happenedAt),
+		check('home_accidents_place', sql`${t.place} in ('floor', 'sofa', 'bed')`),
+		check('home_accidents_pee_count_range', sql`${t.peeCount} between 0 and 9`),
+		check('home_accidents_poo_count_range', sql`${t.pooCount} between 0 and 9`),
+		check('home_accidents_not_empty', sql`${t.peeCount} + ${t.pooCount} >= 1`)
+	]
+);
+
 export const remindersSent = pgTable(
 	'reminders_sent',
 	{

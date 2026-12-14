@@ -21,8 +21,8 @@
 	<section>
 		<h2 class="label muted">{day.title}, {day.count} з 3</h2>
 		<div class="rows">
-			{#each day.walks as walk (walk.id)}
-				<WalkRow {walk} onedit={(w) => (editing = w)} />
+			{#each day.entries as entry (entry.kind + entry.id)}
+				{#if entry.kind === 'walk'}<WalkRow walk={entry} onedit={(w) => (editing = w)} />{/if}
 			{/each}
 		</div>
 	</section>

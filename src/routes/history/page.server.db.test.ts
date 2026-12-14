@@ -4,7 +4,9 @@ import { event } from '../../../test/event';
 import type { SessionUser } from '../../lib/server/auth/session';
 import { db } from '../../lib/server/db';
 import { walks } from '../../lib/server/db/schema';
+import { createAccident } from '../../lib/server/accidents/repo';
 import { createWalk } from '../../lib/server/walks/repo';
+import type { HistoryEntry } from '../../lib/server/walks/view';
 import { k } from '../../lib/walks/testkit';
 import { actions, load } from './+page.server';
 
@@ -29,7 +31,8 @@ test('load returns 7 days with titles and clamps the page', async () => {
 	expect(d.pages).toBe(2);
 	expect(d.days[0].count).toBe(2);
 	expect(d.days[0].title).toMatch(/9 листопада/);
-	expect(d.days[0].walks.map((w: { time: string }) => w.time)).toEqual(['14:00', '08:00']);
+	expect(d.days[0].entries.map((e: HistoryEntry) => e.time)).toEqual(['14:00', '08:00']);
+	expect(d.days[0].homeCount).toBe(0);
 	expect(d.maxLocalInput).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 	expect((await page('?p=1')).days).toHaveLength(2);
 	expect((await page('?p=50')).page).toBe(1);
@@ -49,4 +52,23 @@ test('edit and delete actions work from history', async () => {
 	expect((await db.select().from(walks))[0]).toMatchObject({ peeCount: 0, pooCount: 3, walkedAt: k('2026-11-01T09:30') });
 	expect(await actions.delete(event(user, { id }))).toEqual({ ok: true });
 	expect(await db.select().from(walks)).toHaveLength(0);
+});
+
+test('a day lists walks and home accidents together, newest first, and counts them apart', async () => {
+	await createWalk({ userId: user.id, peeCount: 2, pooCount: 1, now: k('2026-12-10T08:00') });
+	await createAccident({ userId: user.id, place: 'bed', peeCount: 1, pooCount: 0, now: k('2026-12-10T12:00') });
+	await createWalk({ userId: user.id, peeCount: 1, pooCount: 0, now: k('2026-12-10T14:00') });
+	const [day] = (await page('')).days;
+	expect(day).toMatchObject({ count: 2, homeCount: 1 });
+	expect(day.entries.map((e: HistoryEntry) => [e.kind, e.time])).toEqual([['walk', '14:00'], ['accident', '12:00'], ['walk', '08:00']]);
+	expect(day.entries[1]).toMatchObject({ place: 'bed', userName: 'Олена', peeCount: 1, pooCount: 0 });
+});
+
+test('history edits and deletes a home accident', async () => {
+	const { accident } = await createAccident({ userId: user.id, place: 'bed', peeCount: 1, pooCount: 0, now: k('2026-12-10T12:00') });
+	const id = String(accident.id);
+	expect(await actions.editAccident(event(user, { id, happenedAt: '2026-12-10T11:00', place: 'sofa', pee: '1', poo: '1' }))).toEqual({ ok: true });
+	expect((await page('')).days[0].entries[0]).toMatchObject({ kind: 'accident', time: '11:00', place: 'sofa', pooCount: 1 });
+	expect(await actions.deleteAccident(event(user, { id }))).toEqual({ ok: true });
+	expect((await page('')).days).toEqual([]);
 });

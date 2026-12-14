@@ -115,3 +115,20 @@ test('lastPeeAt is the later of a walk pee and a home pee; a home poo does not c
 	await createWalk({ userId: u1, peeCount: 2, pooCount: 0, now: t(14) });
 	expect(await lastPeeAt()).toEqual(t(14));
 });
+
+test('historyPage includes days that have only a home accident and counts them in paging', async () => {
+	for (let d = 1; d <= 7; d++) await createWalk({ userId: u1, peeCount: 1, pooCount: 1, now: k(`2026-12-0${d}T10:00`) });
+	await createAccident({ userId: u1, place: 'sofa', peeCount: 1, pooCount: 0, now: k('2026-12-08T10:00') });
+	const first = await historyPage(0, S);
+	expect(first.pages).toBe(2);
+	expect(first.days[0]).toMatchObject({ dogDate: '2026-12-08', walks: [], accidents: [{ place: 'sofa' }] });
+	expect(first.days[1]).toMatchObject({ dogDate: '2026-12-07', accidents: [] });
+	expect((await historyPage(1, S)).days.map((d) => d.dogDate)).toEqual(['2026-12-01']);
+});
+
+test('historyPage puts a home accident at 01:30 into the previous dog day', async () => {
+	await createWalk({ userId: u1, peeCount: 1, pooCount: 1, now: k('2026-12-07T20:00') });
+	await createAccident({ userId: u1, place: 'bed', peeCount: 1, pooCount: 0, now: k('2026-12-08T01:30') });
+	const { days } = await historyPage(0, S);
+	expect(days.map((d) => [d.dogDate, d.walks.length, d.accidents.length])).toEqual([['2026-12-07', 1, 1]]);
+});

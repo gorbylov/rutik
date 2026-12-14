@@ -2,6 +2,7 @@
 import { and, asc, desc, eq, gt, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import { addDays, dayStartMin, dogDate, dogDayStart } from '../../walks/time';
 import { SLOT_NAMES, type Settings, type Slot, type Walk } from '../../walks/types';
+import { accidentsBetween, type AccidentRow } from '../accidents/repo';
 import { db } from '../db';
 import { homeAccidents, remindersSent, users, walks } from '../db/schema';
 
@@ -95,35 +96,41 @@ export async function lastPeeAt(): Promise<Date | null> {
 	return walk.at > accident.at ? walk.at : accident.at;
 }
 
-/** Сторінка історії: 7 «собачих днів» із прогулянками, від найновіших. */
+/** Сторінка історії: 7 «собачих днів» із прогулянками чи домашніми записами, від найновіших. */
 export async function historyPage(
 	page: number, s: Settings
-): Promise<{ days: { dogDate: string; walks: WalkRow[] }[]; page: number; pages: number }> {
+): Promise<{ days: { dogDate: string; walks: WalkRow[]; accidents: AccidentRow[] }[]; page: number; pages: number }> {
 	// Зсув, після якого календарна дата місцевого часу дорівнює даті «собачого дня».
 	const start = dayStartMin(s);
 	const shiftMin = start > s.slotDefaults[2] ? start - 1440 : start;
 	const dateRows = await db.execute<{ d: string }>(sql`
-		select distinct to_char(((walked_at at time zone ${s.tz}) - make_interval(mins => ${shiftMin}))::date, 'YYYY-MM-DD') as d
-		from walks order by d desc`);
+		select to_char(((walked_at at time zone ${s.tz}) - make_interval(mins => ${shiftMin}))::date, 'YYYY-MM-DD') as d from walks
+		union
+		select to_char(((happened_at at time zone ${s.tz}) - make_interval(mins => ${shiftMin}))::date, 'YYYY-MM-DD') as d from home_accidents
+		order by d desc`);
 	const dates = [...dateRows].map((r) => r.d);
 	const pages = Math.max(1, Math.ceil(dates.length / DAYS_PER_PAGE));
 	const current = Math.min(Math.max(Number.isFinite(page) ? Math.trunc(page) : 0, 0), pages - 1);
 	const shown = dates.slice(current * DAYS_PER_PAGE, (current + 1) * DAYS_PER_PAGE);
 	if (shown.length === 0) return { days: [], page: 0, pages: 1 };
 
-	const rows = await db
-		.select(rowColumns)
-		.from(walks)
-		.innerJoin(users, eq(users.id, walks.userId))
-		.where(and(
-			gte(walks.walkedAt, dogDayStart(shown[shown.length - 1], s)),
-			lt(walks.walkedAt, dogDayStart(addDays(shown[0], 1), s))
-		))
-		.orderBy(desc(walks.walkedAt), desc(walks.id));
-	const byDate = new Map<string, WalkRow[]>(shown.map((d) => [d, []]));
-	for (const row of rows) byDate.get(dogDate(row.walkedAt, s))?.push(row);
+	const from = dogDayStart(shown[shown.length - 1], s);
+	const to = dogDayStart(addDays(shown[0], 1), s);
+	const [rows, accidents] = await Promise.all([
+		db
+			.select(rowColumns)
+			.from(walks)
+			.innerJoin(users, eq(users.id, walks.userId))
+			.where(and(gte(walks.walkedAt, from), lt(walks.walkedAt, to)))
+			.orderBy(desc(walks.walkedAt), desc(walks.id)),
+		accidentsBetween(from, to)
+	]);
+	const byDate = new Map(shown.map((d) => [d, { dogDate: d, walks: [] as WalkRow[], accidents: [] as AccidentRow[] }]));
+	for (const row of rows) byDate.get(dogDate(row.walkedAt, s))?.walks.push(row);
+	// accidentsBetween дає зростання часу; в історії найновіші зверху.
+	for (const row of accidents.reverse()) byDate.get(dogDate(row.happenedAt, s))?.accidents.push(row);
 	return {
-		days: shown.map((d) => ({ dogDate: d, walks: byDate.get(d) ?? [] })).filter((d) => d.walks.length > 0),
+		days: [...byDate.values()].filter((d) => d.walks.length + d.accidents.length > 0),
 		page: current,
 		pages
 	};

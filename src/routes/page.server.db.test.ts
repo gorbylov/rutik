@@ -115,8 +115,12 @@ test('accident action rejects zeros and unknown place without Slack', async () =
 
 test('double tap on accident creates one record and one Slack message', async () => {
 	await actions.accident(event(user, { place: 'sofa', pee: '1', poo: '0' }));
-	expect(await actions.accident(event(user, { place: 'bed', pee: '1', poo: '0' }))).toMatchObject({ ok: true, created: false, place: 'sofa' });
-	expect(sendSlack).toHaveBeenCalledTimes(1);
+	expect(await actions.accident(event(user, { place: 'sofa', pee: '1', poo: '0' }))).toMatchObject({ ok: true, created: false, place: 'sofa' });
+	// Інше місце за ту саму хвилину — це вже інший випадок.
+	expect(await actions.accident(event(user, { place: 'bed', pee: '1', poo: '0' }))).toMatchObject({ ok: true, created: true, place: 'bed' });
+	vi.mocked(sendSlack).mockClear();
+	await actions.accident(event(user, { place: 'bed', pee: '1', poo: '0' }));
+	expect(sendSlack).not.toHaveBeenCalled();
 });
 
 test('accident action does not wait for Slack and survives its failure', async () => {

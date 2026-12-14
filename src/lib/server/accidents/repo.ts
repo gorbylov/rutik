@@ -24,7 +24,10 @@ const columns = {
 	createdAt: homeAccidents.createdAt
 };
 
-/** Записує випадок із часом now. Повторний запис тієї ж людини протягом 60 секунд повертає перший. */
+/**
+ * Записує випадок із часом now. Повтором (подвійним дотиком) є лише такий самий запис тієї ж людини
+ * протягом 60 секунд: те саме місце й ті самі лічильники. Інше місце чи інша кількість — це інший випадок.
+ */
 export async function createAccident(a: {
 	userId: number; place: Place; peeCount: number; pooCount: number; now: Date;
 }): Promise<{ accident: Accident; created: boolean }> {
@@ -37,6 +40,9 @@ export async function createAccident(a: {
 			.from(homeAccidents)
 			.where(and(
 				eq(homeAccidents.userId, a.userId),
+				eq(homeAccidents.place, a.place),
+				eq(homeAccidents.peeCount, a.peeCount),
+				eq(homeAccidents.pooCount, a.pooCount),
 				gt(homeAccidents.createdAt, new Date(a.now.getTime() - DOUBLE_TAP_MS)),
 				lte(homeAccidents.createdAt, a.now)
 			))

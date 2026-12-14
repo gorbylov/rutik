@@ -23,12 +23,20 @@ test('createAccident stores now, place and counts', async () => {
 	expect(created).toBe(true);
 	expect(accident).toMatchObject({ happenedAt: now, userId, place: 'bed', peeCount: 1, pooCount: 2 });
 });
-test('second accident from the same person within 60 s returns the first', async () => {
+test('the same record again from the same person within 60 s returns the first', async () => {
 	const first = await createAccident({ userId, place: 'floor', peeCount: 1, pooCount: 0, now });
-	const again = await createAccident({ userId, place: 'sofa', peeCount: 1, pooCount: 0, now: new Date(now.getTime() + 59_000) });
+	const again = await createAccident({ userId, place: 'floor', peeCount: 1, pooCount: 0, now: new Date(now.getTime() + 59_000) });
 	expect(again).toEqual({ accident: first.accident, created: false });
-	const later = await createAccident({ userId, place: 'sofa', peeCount: 1, pooCount: 0, now: new Date(now.getTime() + 61_000) });
+	const later = await createAccident({ userId, place: 'floor', peeCount: 1, pooCount: 0, now: new Date(now.getTime() + 61_000) });
 	expect(later.created).toBe(true);
+});
+test('a different place or different counts within 60 s is a new record', async () => {
+	await createAccident({ userId, place: 'floor', peeCount: 1, pooCount: 0, now });
+	const soon = (ms: number) => new Date(now.getTime() + ms);
+	expect((await createAccident({ userId, place: 'sofa', peeCount: 1, pooCount: 0, now: soon(10_000) })).created).toBe(true);
+	expect((await createAccident({ userId, place: 'floor', peeCount: 0, pooCount: 1, now: soon(20_000) })).created).toBe(true);
+	expect((await createAccident({ userId, place: 'floor', peeCount: 2, pooCount: 0, now: soon(30_000) })).created).toBe(true);
+	expect(await accidentsBetween(now, soon(60_000))).toHaveLength(4);
 });
 test('a walk a moment earlier does not block an accident, and the reverse', async () => {
 	await createWalk({ userId, peeCount: 2, pooCount: 1, now });

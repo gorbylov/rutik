@@ -5,7 +5,10 @@ import type { SessionUser } from '../lib/server/auth/session';
 import { db } from '../lib/server/db';
 import { walks } from '../lib/server/db/schema';
 import { sendSlack } from '../lib/server/slack';
+import { createAccident } from '../lib/server/accidents/repo';
 import { createWalk, updateWalk } from '../lib/server/walks/repo';
+import type { AccidentView, CellView } from '../lib/server/walks/view';
+import { k } from '../lib/walks/testkit';
 import { actions, load } from './+page.server';
 
 vi.mock('../lib/server/slack', () => ({ sendSlack: vi.fn() }));
@@ -71,12 +74,12 @@ test('edit and delete actions do not notify Slack', async () => {
 
 test('load on empty database', async () => {
 	const d = (await load(event(user))) as Home;
-	expect(d).toMatchObject({ last: null, today: [], lastPeeAt: null });
+	expect(d).toMatchObject({ last: null, walkCount: 0, accidents: [], lastPeeAt: null });
 	expect(Number.isNaN(Date.parse(d.nextAt))).toBe(false);
 	expect(d.maxLocalInput).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 });
 
-test('load: today list is the current dog day, ascending, with Kyiv times', async () => {
+test('load: walk cells are the current dog day, ascending, with Kyiv times', async () => {
 	const now = new Date();
 	const mk = async (minutesAgo: number, pee: number) => {
 		const { walk } = await createWalk({ userId: user.id, peeCount: 1, pooCount: 1, now: new Date(now.getTime() - 3 * 86_400_000 - minutesAgo * 100_000) });
@@ -87,9 +90,86 @@ test('load: today list is the current dog day, ascending, with Kyiv times', asyn
 	const peeId = await mk(2, 2);      // 2 хв тому
 	const lastId = await mk(1, 0);     // хвилину тому, без «пісь»
 	const d = (await load(event(user))) as Home;
-	expect(d.today.map((w: { id: number }) => w.id)).toEqual([peeId, lastId]);
-	expect(d.today[0]).toMatchObject({ userName: 'Олена', peeCount: 2, pooCount: 1 });
-	expect(d.today[0].time).toMatch(/^\d{2}:\d{2}$/);
+	const today = d.cells.flatMap((c: CellView) => (c.kind === 'walk' ? [c.walk] : []));
+	expect(today.map((w: { id: number }) => w.id)).toEqual([peeId, lastId]);
+	expect(d.walkCount).toBe(2);
+	expect(today[0]).toMatchObject({ userName: 'Олена', peeCount: 2, pooCount: 1 });
+	expect(today[0].time).toMatch(/^\d{2}:\d{2}$/);
 	expect(d.last?.id).toBe(lastId);
 	expect(d.lastPeeAt).toBe(new Date(now.getTime() - 2 * 60_000).toISOString());
+});
+
+test('accident action records a home accident and notifies Slack once', async () => {
+	const r = await actions.accident(event(user, { place: 'sofa', pee: '1', poo: '0' }));
+	expect(r).toMatchObject({ ok: true, created: true, place: 'sofa' });
+	expect((r as { time: string }).time).toMatch(/^\d{2}:\d{2}$/);
+	await vi.waitFor(() => expect(sendSlack).toHaveBeenCalledTimes(1));
+	expect(vi.mocked(sendSlack).mock.calls[0][0]).toMatch(/^😤 Рутік нашкодила на диван о \d\d:\d\d · Олена · 💦$/);
+});
+
+test('accident action rejects zeros and unknown place without Slack', async () => {
+	expect(await actions.accident(event(user, { place: 'sofa', pee: '0', poo: '0' }))).toMatchObject({ status: 400, data: { message: 'Позначте, що саме сталося.' } });
+	expect(await actions.accident(event(user, { place: 'roof', pee: '1', poo: '0' }))).toMatchObject({ status: 400 });
+	expect(sendSlack).not.toHaveBeenCalled();
+});
+
+test('double tap on accident creates one record and one Slack message', async () => {
+	await actions.accident(event(user, { place: 'sofa', pee: '1', poo: '0' }));
+	expect(await actions.accident(event(user, { place: 'bed', pee: '1', poo: '0' }))).toMatchObject({ ok: true, created: false, place: 'sofa' });
+	expect(sendSlack).toHaveBeenCalledTimes(1);
+});
+
+test('accident action does not wait for Slack and survives its failure', async () => {
+	vi.mocked(sendSlack).mockRejectedValue(new Error('boom'));
+	expect(await actions.accident(event(user, { place: 'sofa', pee: '1', poo: '0' }))).toMatchObject({ ok: true, created: true });
+});
+
+test('a home accident never counts as a walk', async () => {
+	await actions.walk(event(user, { pee: '2', poo: '1' }));
+	const before = (await load(event(user))) as Home;
+	user.id = await addUser('yuriy@example.com', 'Юрій'); // інша людина: без захисту від подвійного дотику
+	await actions.accident(event(user, { place: 'floor', pee: '1', poo: '1' }));
+	const after = (await load(event(user))) as Home;
+	expect(after.walkCount).toBe(before.walkCount);
+	expect(after.last).toEqual(before.last);
+	expect(after.nextAt).toBe(before.nextAt);
+	expect(after.cells).toEqual(before.cells);
+	expect(after.accidents).toMatchObject([{ place: 'floor', peeCount: 1, pooCount: 1 }]);
+	expect(after.accidents[0].time).toMatch(/^\d{2}:\d{2}$/);
+	expect(after.lastPeeAt).not.toBeNull();
+});
+
+test('a walk right after a home accident is recorded as a walk', async () => {
+	await actions.accident(event(user, { place: 'floor', pee: '1', poo: '0' }));
+	expect(await actions.walk(event(user, { pee: '2', poo: '1' }))).toMatchObject({ ok: true, created: true });
+	expect(((await load(event(user))) as Home).walkCount).toBe(1);
+});
+
+test('load shows only accidents of the current dog day', async () => {
+	vi.useFakeTimers({ toFake: ['Date'] });
+	try {
+		vi.setSystemTime(k('2026-12-14T10:00'));
+		await createAccident({ userId: user.id, place: 'bed', peeCount: 1, pooCount: 0, now: k('2026-12-14T01:30') }); // ще вчорашній день
+		await createAccident({ userId: user.id, place: 'sofa', peeCount: 1, pooCount: 0, now: k('2026-12-14T02:30') });
+		expect(((await load(event(user))) as Home).accidents.map((a: AccidentView) => a.place)).toEqual(['sofa']);
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+test('load returns at least three cells; expected ones carry ISO and Kyiv time', async () => {
+	const cells = ((await load(event(user))) as Home).cells;
+	expect(cells.length).toBeGreaterThanOrEqual(3);
+	for (const c of cells) if (c.kind === 'expected') {
+		expect(Number.isNaN(Date.parse(c.at))).toBe(false);
+		expect(c.time).toMatch(/^\d{2}:\d{2}$/);
+	}
+});
+
+test('editAccident and deleteAccident actions do not notify Slack', async () => {
+	const { accident } = await createAccident({ userId: user.id, place: 'bed', peeCount: 1, pooCount: 0, now: new Date() });
+	const id = String(accident.id);
+	expect(await actions.editAccident(event(user, { id, happenedAt: '2026-01-01T10:00', place: 'sofa', pee: '0', poo: '2' }))).toEqual({ ok: true });
+	expect(await actions.deleteAccident(event(user, { id }))).toEqual({ ok: true });
+	expect(sendSlack).not.toHaveBeenCalled();
 });

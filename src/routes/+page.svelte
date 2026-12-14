@@ -92,7 +92,7 @@
 				await update({ reset: false });
 				now = Date.now();
 				if (done.created) {
-					freshId = data.today.at(-1)?.id ?? null;
+					freshId = data.cells.findLast((c) => c.kind === 'walk')?.walk.id ?? null;
 					show(`Записано о ${done.time}`);
 				} else {
 					show('Прогулянку вже записано хвилину тому.', true);
@@ -113,16 +113,12 @@
 </form>
 
 <section>
-	<h2 class="label muted">Сьогодні {data.today.length} з 3</h2>
-	{#if data.today.length}
-		<div class="rows">
-			{#each data.today as walk (walk.id)}
-				<WalkRow {walk} fresh={walk.id === freshId} onedit={(w) => (editing = w)} />
-			{/each}
-		</div>
-	{:else}
-		<p class="body muted">Сьогодні ще не гуляли.</p>
-	{/if}
+	<h2 class="label muted">Сьогодні {data.walkCount} з 3</h2>
+	<div class="rows">
+		{#each data.cells as cell}
+			{#if cell.kind === 'walk'}<WalkRow walk={cell.walk} fresh={cell.walk.id === freshId} onedit={(w) => (editing = w)} />{/if}
+		{/each}
+	</div>
 </section>
 
 <EditSheet bind:walk={editing} maxLocalInput={data.maxLocalInput} />

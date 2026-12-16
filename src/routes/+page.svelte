@@ -3,6 +3,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import logo from '#lib/assets/rutik-round.webp';
 	import { submitOutcome } from '#lib/client/addForm.ts';
+	import { doubleTap } from '#lib/client/doubleTap.ts';
 	import { refreshWhenReachable } from '#lib/client/refresh.ts';
 	import AccidentSheet from '#lib/components/AccidentSheet.svelte';
 	import DayCells from '#lib/components/DayCells.svelte';
@@ -14,6 +15,7 @@
 	import type { AccidentView, WalkView } from '#lib/server/walks/view.ts';
 	import { accidentLabel, placeInto, type Place } from '#lib/walks/accidents.ts';
 	import { marks, sinceText } from '#lib/walks/format.ts';
+	import type { Component } from 'svelte';
 	import type { PageProps } from './$types';
 
 	const DEFAULT_PEE = 2;
@@ -37,6 +39,11 @@
 	let busy = $state(false);
 	let recordButton: HTMLButtonElement | undefined = $state();
 	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+	// Прихована гра: компонент вантажиться окремим шматком лише після подвійного дотику на логотипі.
+	let playing = $state(false);
+	let Game: Component<{ onclose: () => void }> | null = $state.raw(null);
+	let loadingGame = false;
+	const logoTap = doubleTap();
 
 	// Запис неможливий: іде запит або в режимі «вдома» обидва лічильники на нулі.
 	const blocked = $derived(busy || (home && pee + poo === 0));
@@ -47,6 +54,20 @@
 		pee = on ? HOME_PEE : DEFAULT_PEE;
 		poo = on ? HOME_POO : DEFAULT_POO;
 		place = 'floor';
+	}
+
+	async function onLogoClick(event: MouseEvent) {
+		// Монотонний час події: зміна годинника назад не дасть хибного подвійного дотику.
+		if (!logoTap(event.timeStamp) || playing || loadingGame) return;
+		loadingGame = true;
+		try {
+			Game ??= (await import('#lib/components/SnowGame.svelte')).default;
+			playing = true;
+		} catch {
+			// Немає зв'язку: нічого не показуємо, наступний подвійний дотик спробує знову.
+		} finally {
+			loadingGame = false;
+		}
 	}
 
 	function show(text: string, error = false) {
@@ -61,7 +82,7 @@
 			if (document.visibilityState !== 'visible') return;
 			now = Date.now();
 			// Спершу перевіряємо, чи сервер відповідає: невдале оновлення даних замінило б застосунок сторінкою помилки.
-			if (!editing && !editingAccident) void refreshWhenReachable({ fetchFn: fetch, invalidate: invalidateAll, goToLogin: () => location.assign('/login') });
+			if (!editing && !editingAccident && !playing) void refreshWhenReachable({ fetchFn: fetch, invalidate: invalidateAll, goToLogin: () => location.assign('/login') });
 		};
 		const timer = setInterval(refresh, 30_000);
 		document.addEventListener('visibilitychange', refresh);
@@ -75,7 +96,9 @@
 <div class="home">
 	<div class="topbar">
 		<div class="brand">
-			<span class="logo-round"><img src={logo} alt="" width="72" height="72" /></span>
+			<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+			<!-- Прихована великодка: входу з клавіатури навмисно немає. -->
+			<span class="logo-round" onclick={onLogoClick}><img src={logo} alt="" width="72" height="72" /></span>
 			<h1 class="title">Рутік</h1>
 		</div>
 		{#if data.user}<ProfileMenu user={data.user} />{/if}
@@ -166,6 +189,8 @@
 <EditSheet bind:walk={editing} maxLocalInput={data.maxLocalInput} />
 <AccidentSheet bind:accident={editingAccident} maxLocalInput={data.maxLocalInput} />
 
+{#if playing && Game}<Game onclose={() => (playing = false)} />{/if}
+
 {#if notice}
 	<div class="toast body" class:is-error={notice.error} role="status">{notice.text}</div>
 {/if}
@@ -191,7 +216,7 @@
 	@keyframes appear { from { opacity: 0; transform: translateY(-4px); } }
 	@media (prefers-reduced-motion: reduce) { .face, .home-chip.fresh { animation: none; } }
 	.brand { display: flex; align-items: center; gap: var(--space-3); }
-	.logo-round { width: 72px; height: 72px; flex: none; border-radius: 50%; overflow: hidden; }
+	.logo-round { width: 72px; height: 72px; flex: none; border-radius: 50%; overflow: hidden; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 	.logo-round img { display: block; width: 100%; height: 100%; }
 	.hero { background: var(--cone); color: var(--on-cone); border-radius: var(--radius-lg); padding: var(--space-4) var(--space-6); }
 	.hero .label, .hero .caption { color: var(--on-cone-muted); }

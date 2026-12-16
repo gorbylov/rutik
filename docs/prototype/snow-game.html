@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Рутік: прототип гри «Не їж жовтий сніг»</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../design-system/tokens.css">
+<style>
+  /* ОДНОРАЗОВИЙ ПРОТОТИП. У код застосунку не переноситься як є. */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overscroll-behavior: none; }
+  body.playing { overflow: hidden; position: fixed; inset: 0; }
+  body { background: var(--ground); color: var(--ink); font-family: var(--font-text); font-size: 16px; line-height: 24px; -webkit-tap-highlight-color: transparent; }
+  button { font: inherit; color: inherit; }
+  p { margin: 0; }
+  .d { font-family: var(--font-display); }
+
+  /* Спрощена головна: лише щоб було по чому двічі тапнути. */
+  .column { max-width: 480px; min-height: 100dvh; margin: 0 auto; padding: 24px 16px 32px; display: flex; flex-direction: column; gap: 24px; }
+  .topbar { display: flex; align-items: center; gap: 12px; }
+  .logo-round { width: 72px; height: 72px; flex: none; border-radius: 50%; overflow: hidden; touch-action: manipulation; cursor: pointer; user-select: none; -webkit-user-select: none; }
+  .logo-round img { display: block; height: 86.4px; margin: -2.4px 0 0 -41.3px; pointer-events: none; }
+  .h1 { font: 600 24px/30px var(--font-display); margin: 0; }
+  .hero { background: var(--cone); color: var(--on-cone); border-radius: 28px; padding: 24px; }
+  .hero .lbl { font: 500 14px/20px var(--font-text); color: var(--on-cone-muted); }
+  .hero .time { font: 700 56px/56px var(--font-display); font-variant-numeric: tabular-nums; margin-top: 8px; }
+  .hero .cap { font: 400 13px/18px var(--font-text); color: var(--on-cone-muted); margin-top: 8px; }
+  .hint { background: var(--surface); border-radius: 16px; padding: 16px; color: var(--ink-muted); font-size: 14px; line-height: 20px; }
+  .hint b { color: var(--ink); font-weight: 600; }
+
+  /* Шар гри */
+  .game { position: fixed; inset: 0; z-index: 1000; background: #dfeaf3; display: none; touch-action: none; -webkit-touch-callout: none; }
+  .game.open { display: block; }
+  .stage { position: relative; height: 100%; margin: 0 auto; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .stage canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+  .stage.shake canvas { animation: shake .3s steps(3); }
+  @keyframes shake { 25% { transform: translate(-4px, 2px); } 50% { transform: translate(4px, -2px); } 75% { transform: translate(-2px, -2px); } }
+
+  .hud { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 8px 8px 12px; pointer-events: none; }
+  .hud > * { pointer-events: auto; }
+  .score { font: 700 24px/30px var(--font-display); font-variant-numeric: tabular-nums; background: var(--cone); color: var(--on-cone); border-radius: 999px; padding: 6px 16px; display: flex; gap: 8px; align-items: center; }
+  .score small { font: 500 14px/20px var(--font-text); color: var(--on-cone-muted); }
+  .score.pop { animation: pop .18s steps(2); }
+  @keyframes pop { 50% { transform: scale(1.15); } }
+  .lives { font-size: 22px; letter-spacing: 2px; margin-right: auto; }
+  .lives span { transition: opacity .2s; }
+  .lives .gone { opacity: .2; filter: grayscale(1); }
+  .ib { width: 48px; height: 48px; border-radius: 50%; border: 2px solid var(--control-border); background: var(--ground); font-size: 20px; cursor: pointer; display: grid; place-items: center; padding: 0; }
+  .ib:active { background: var(--line); }
+
+  .bubble { position: absolute; transform: translate(-50%, -100%); background: var(--surface); border: 3px solid var(--ink); border-radius: 12px; padding: 4px 12px; font: 600 17px/24px var(--font-display); white-space: nowrap; pointer-events: none; opacity: 0; }
+  .bubble.on { opacity: 1; }
+  .bubble::after { content: ''; position: absolute; left: 50%; bottom: -9px; width: 12px; height: 12px; background: var(--surface); border-right: 3px solid var(--ink); border-bottom: 3px solid var(--ink); transform: translateX(-50%) rotate(45deg); }
+  .chip { position: absolute; left: 50%; top: calc(72px + env(safe-area-inset-top)); transform: translateX(-50%); background: var(--leaf); color: #fff; border-radius: 999px; padding: 4px 16px; font: 500 14px/20px var(--font-text); display: none; white-space: nowrap; }
+  .chip.on { display: block; }
+
+  .panel { position: absolute; left: 16px; right: 16px; top: 50%; transform: translateY(-50%); background: var(--surface); border-radius: 28px; padding: 24px; display: none; flex-direction: column; gap: 16px; border: 3px solid var(--ink); max-height: calc(100% - 96px); overflow: auto; }
+  .panel.on { display: flex; }
+  .panel h2 { font: 600 24px/30px var(--font-display); margin: 0; }
+  .big { font: 700 56px/56px var(--font-display); font-variant-numeric: tabular-nums; }
+  .muted { color: var(--ink-muted); }
+  .lbl { font: 500 14px/20px var(--font-text); }
+  .verdict { font: 600 17px/24px var(--font-display); }
+  .table { border-top: 1px solid var(--line); }
+  .row { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .row.me { font-weight: 600; }
+  .new { color: var(--leaf); font-weight: 600; }
+  .btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; border-radius: 999px; border: 2px solid var(--control-border); background: var(--ground); font: 600 17px/24px var(--font-display); cursor: pointer; }
+  .btn:active { background: var(--line); }
+  .btn-primary { min-height: 64px; border: 0; background: var(--petal); color: var(--on-petal); }
+  .btn-primary:active { background: var(--petal-pressed); }
+  .gobtn { position: absolute; left: 16px; right: 16px; bottom: calc(20px + env(safe-area-inset-bottom)); min-height: 72px; border: 3px solid var(--ink); border-radius: 999px; background: var(--petal); color: var(--on-petal); font: 600 20px/26px var(--font-display); cursor: pointer; display: none; animation: nudge .5s steps(2) infinite; }
+  .gobtn.on { display: block; }
+  .gobtn:active { background: var(--petal-pressed); }
+  @keyframes nudge { 50% { transform: translateY(-4px); } }
+  .pause { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(223, 234, 243, .85); font: 600 17px/24px var(--font-display); text-align: center; padding: 24px; }
+  .pause.on { display: flex; }
+</style>
+</head>
+<body>
+
+<main class="column">
+  <div class="topbar">
+    <span class="logo-round" id="logo"><img src="../design-system/rutik.gif" alt=""></span>
+    <h1 class="h1">Рутік</h1>
+  </div>
+  <section class="hero">
+    <div class="lbl">Остання прогулянка</div>
+    <div class="time">07:45</div>
+    <div class="cap">2 години тому, Світлана, 2 пісь, 1 как</div>
+  </section>
+  <div class="hint">
+    <b>Прототип гри.</b> Двічі торкніться логотипа вгорі, щоб запустити.
+    Решта головної тут спрощена. Рекорд Світлани вигаданий, ваш зберігається лише в цьому браузері.
+  </div>
+</main>
+
+<div class="game" id="game">
+  <div class="stage" id="stage">
+    <canvas id="cv" width="90" height="160"></canvas>
+
+    <div class="hud">
+      <div class="score" id="score"><small>сніг</small><span id="scoreN">0</span></div>
+      <div class="lives" id="lives" aria-label="Життя"></div>
+      <button class="ib" id="snd" aria-label="Звук">🔇</button>
+      <button class="ib" id="close" aria-label="Закрити гру">✕</button>
+    </div>
+    <div class="chip" id="chip">Слухняна собака</div>
+    <div class="bubble" id="bubble"></div>
+
+    <div class="panel" id="pStart">
+      <h2>Не їж жовтий сніг</h2>
+      <p>Ведіть Світлану пальцем, Рутік піде слідом на повідці. Чистий сніг можна, жовтий і какашки ні. Якщо Рутік сіла, кличте її кнопкою. Від кішки Персика тримайтеся подалі.</p>
+      <div>
+        <div class="lbl muted">Рекорди</div>
+        <div class="table" id="tStart"></div>
+      </div>
+      <button class="btn btn-primary" id="go">Гуляти</button>
+    </div>
+
+    <div class="panel" id="pOver">
+      <div>
+        <div class="lbl muted">З'їдено чистого снігу</div>
+        <div class="big" id="oScore">0</div>
+      </div>
+      <p id="oSaved"></p>
+      <p class="verdict" id="oVerdict"></p>
+      <p class="new" id="oNew" hidden>Новий рекорд!</p>
+      <div class="table" id="tOver"></div>
+      <button class="btn btn-primary" id="again">Ще раз</button>
+      <button class="btn" id="enough">Досить</button>
+    </div>
+
+    <button class="gobtn" id="gobtn">Рутік, ходім-ходім</button>
+
+    <div class="pause" id="pause">Пауза.<br>Торкніться, щоб продовжити</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const W = 90, R = 22;                    // ширина поля; довжина повідця вбік
+  let H = 160, scale = 4;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  // ---------- Спрайти ----------
+  const PAL = {
+    k: '#3b2417',
+    // Рутік: кремова шерсть, сіро-бурі вуха, темна морда, блакитний нашийник (як на логотипі)
+    f: '#ecc995', F: '#d2a468', E: '#8a7868', e: '#5e4f45', B: '#5bb4d8', w: '#fff6e6', m: '#5a5552', n: '#1d1512', r: '#d9506a',
+    // Світлана: біла шапка з помпоном, довге каштанове волосся, малинове пальто кльош, жовтий шарф
+    P: '#ffffff', h: '#fff6e6', H: '#e6d6c0', a: '#7a4520', A: '#a8642e', c: '#c2356b', C: '#8f2450', y: '#f5b800', s: '#f0c9a0', b: '#2a1810',
+    // предмети
+    W: '#ffffff', u: '#a9c0d6', Y: '#f5b800', Z: '#d97a00', p: '#7a4520', q: '#3b2417', t: '#a8642e',
+    o: '#e0a860', O: '#a8743a', d: '#f5b800',
+    // Персик: руда пухнаста рудо-біла кішка
+    R: '#e8862a', S: '#b85a12', v: '#3f6b2a'
+  };
+  const DOG_TOP = ['...........kk..', '.kkk......kEEk.', '.kEEkk...kEeEk.', '.kEeEkkkkkEeEk.', '..kEkfffffkEk..'];
+  // Рутік довголапа: короткий тулуб, довгі тонкі лапи
+  const DOG_BACK = [...DOG_TOP, '...kfffffffk...', '...kBBBBBBBk...', '..kfffffffffk..', '..kfffFFFfffk..', '..kfffFFFfffk..', '..kfffffffffk..',
+    '..kffkkfkkffk..', '..kfk..f..kfk..', '..kfk..f..kfk..'];
+  const FACE = {
+    c: ['...kfnfffnfk...', '...kffmmmffk...', '...kfmmnmmfk...', '...kffmmmffk...'],
+    blink: ['...kfFfffFfk...', '...kffmmmffk...', '...kfmmnmmfk...', '...kffmmmffk...'],
+    tongue: ['...kfnfffnfk...', '...kffmmmffk...', '...kfmmnmmfk...', '...kffmrmffk...'],
+    l: ['...knfffnffk...', '...kfmmmfffk...', '...kmmnmmffk...', '...kfmmmfffk...'],
+    r: ['...kffnfffnk...', '...kfffmmmfk...', '...kffmmnmmk...', '...kfffmmmfk...']
+  };
+  const DOG_TURN = [...DOG_TOP, '...kfffffffk...', ...FACE.c, '...kBBBBBBBk...', '..kfffwwwfffk..', '..kffwwwwwffk..', '..kfkkfffkkfk..',
+    '..kfk.....kfk..', '..kfk.....kfk..', '..kfk.....kfk..', '..kfk.....kfk..', '..kfk.....kfk..', '..kkk.....kkk..'];
+  const DOG_SIT = (face) => [...DOG_TOP, '...kfffffffk...', ...FACE[face], '..kkBBBBBBBkk..', '..kffwwwwwffk..', '.kfffwwwwwfffk.',
+    '.kffkfkwkfkffk.', 'kfffkfkwkfkfffk', 'kfffkfk.kfkfffk', 'kfffkfk.kfkfffk', 'kffkkfk.kfkkffk', '.kkkkkk.kkkkkk.'];
+  const GAL = ['......kkk......', '.....kPPPk.....', '.....kPPPk.....', '....khhhhhk....', '...khhhhhhhk...', '...khhhhhhhk...', '...kHHHHHHHk...',
+    '...kaaaaaaak...', '..kyaaAaAaayk..', '.kccaaaaaaacck.', 'kcccaaAaAaaccck', 'kcckaaaaaaakcck', 'ksskcaaAaackssk', '.kk.kccccck.kk.',
+    '....kccccck....', '...kccccccck...', '..kccccccccck..', '.kccccccccccck.', '.kCCCCCCCCCCCk.', '..kkkkkkkkkkk..', '....kbk.kbk....'];
+  const PERSYK = ['.kk.......kk.', 'kRRk.....kRRk', 'kRRRkkkkkRRRk', 'kRSRRSRSRRSRk', 'kRRRRRRRRRRRk', 'kRvRRwwwRRvRk', 'kRRRwwrwwRRRk',
+    '.kRwwwwwwwRk.', 'kkRRwwwwwRRkk', 'kRRRRwwwRRRRk', 'kRSRRwwwRRSRk', 'kRRRRRwRRRRRk'];
+  const SPR = {
+    dogA: [...DOG_BACK, '..kfk...f.kfk..', '..kfk.....kfk..', '..kfk.....kkk..', '..kfk..........', '..kkk..........'],
+    dogB: [...DOG_BACK, '..kfk.f...kfk..', '..kfk.....kfk..', '..kkk.....kfk..', '..........kfk..', '..........kkk..'],
+    squat: [...DOG_TOP, '...kfffffffk...', '...kBBBBBBBk...', '..kfffffffffk..', '..kfffFFFfffk..', '.kffffFFFffffk.', '.kfffffffffffk.',
+      'kfffkkkfkkkfffk', 'kffk...f...kffk', 'kkkk.......kkkk'],
+    turn: DOG_TURN,
+    sitC: DOG_SIT('c'), sitBlink: DOG_SIT('blink'), sitTongue: DOG_SIT('tongue'), sitL: DOG_SIT('l'), sitR: DOG_SIT('r'),
+    galA: [...GAL, '....kbk........'],
+    galB: [...GAL, '........kbk....'],
+    snow: ['....WWW....', '..WWWWWWW..', '.WWWWWWWWW.', 'WWWWWWWWWWW', 'uWWWWWWWWWu', '.uuuuuuuuu.'],
+    yellow: ['....WWW....', '..WWYYWWW..', '.WYYYYYYWW.', 'WWYYZYYYYWW', 'uWWYYYYWWWu', '.uuuuuuuuu.'],
+    poo: ['....p....', '...ppp...', '...ptp...', '..ppppp..', '.pptpppp.', 'ppppppppp', '.qqqqqqq.'],
+    treat: ['oo.....oo', 'ooooooooo', 'OoooooooO', 'oo.....oo'],
+    persykA: [...PERSYK, '.kwwk...kwwk.', '..kk.....kk..'],
+    persykB: [...PERSYK, '..kwwk.kwwk..', '...kk...kk...'],
+    bang: ['ZZ', 'ZZ', 'ZZ', 'ZZ', '..', 'ZZ'],
+    halo: ['.ddddd.', 'd.....d', '.ddddd.']
+  };
+  let g;
+  function spr(name, cx, cy) {
+    const rows = SPR[name], x0 = Math.round(cx - rows[0].length / 2), y0 = Math.round(cy - rows.length / 2);
+    for (let j = 0; j < rows.length; j++) {
+      const row = rows[j];
+      for (let i = 0; i < row.length; i++) {
+        const ch = row[i];
+        if (ch !== '.') { g.fillStyle = PAL[ch]; g.fillRect(x0 + i, y0 + j, 1, 1); }
+      }
+    }
+  }
+  function line(x1, y1, x2, y2, color) {
+    g.fillStyle = color;
+    const n = Math.max(1, Math.ceil(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1))));
+    for (let i = 0; i <= n; i++) g.fillRect(Math.round(x1 + (x2 - x1) * i / n), Math.round(y1 + (y2 - y1) * i / n), 1, 1);
+  }
+
+  // ---------- Правила (без DOM) ----------
+  // Низ екрана лишається вільним під великий палець і кнопку «Рутік, ходім-ходім».
+  const galY = () => H - 50, dogY = () => H - 88;
+  const speedAt = (t) => Math.min(125, 42 + 1.1 * t);          // поле розганяється безперервно
+  function newGame() {
+    return { t: 0, score: 0, lives: 3, saved: 0, gx: 45, tx: 45, dogX: 45, items: [], dist: 0, nextGap: 34,
+      scroll: 0, prints: [], printDist: 0, stepDist: 0, stepN: 0, obey: 0, cat: null, nextCat: 10, sit: false, sitT: 0, nextSit: 8, biz: null, pee: 0, poo: 0, over: false, events: [] };
+  }
+  function spawn(s, rnd) {
+    const r = rnd(), bad = Math.min(0.55, 0.3 + s.t * 0.003);
+    let type = 'snow';
+    if (r < 0.05) type = 'treat';
+    else if (r < 0.05 + bad) type = rnd() < 0.5 ? 'yellow' : 'poo';
+    s.items.push({ type, x: 9 + rnd() * (W - 18), y: -6, seen: false });
+  }
+  const isBad = (t) => t === 'yellow' || t === 'poo';
+  function resume(s) {
+    if (s.sit) { s.sit = false; s.events.push('go'); }
+    else if (s.biz && s.biz.done) { s.biz = null; s.poo++; s.events.push('cleaned'); }   // прибрали за Рутік
+  }
+  function step(s, dt, rnd) {
+    if (s.over) return;
+    const dy = dogY();
+
+    // Світлана йде за пальцем майже миттєво
+    const d = s.tx - s.gx;
+    s.gx = clamp(s.gx + Math.sign(d) * Math.min(Math.abs(d), 260 * dt), 8, W - 8);
+
+    // Рутік сіла: поле стоїть, час не йде, тож темп після «ходім» той самий
+    if (s.sit) { s.sitT += dt; s.gx = clamp(s.gx, s.dogX - R, s.dogX + R); return; }
+    // Рутік присіла у справах: так само все стоїть. Пісь минає саме, как треба прибрати кнопкою.
+    if (s.biz) {
+      s.biz.t += dt; s.gx = clamp(s.gx, s.dogX - R, s.dogX + R);
+      if (s.biz.t >= 2.2 && !s.biz.done) {
+        if (s.biz.kind === 'pee') { s.prints.push({ k: 'pee', x: s.dogX, y: dy + 9 }); s.pee++; s.biz = null; s.events.push('peedone'); }
+        else { s.biz.done = true; s.events.push('poodone'); }
+      }
+      return;
+    }
+
+    s.t += dt;
+    const v = speedAt(s.t);
+    s.scroll += v * dt; s.dist += v * dt; s.printDist += v * dt; s.stepDist += v * dt;
+    if (s.dist >= s.nextGap) { s.dist = 0; s.nextGap = 30 + rnd() * 14; spawn(s, rnd); }
+    for (const it of s.items) it.y += v * dt;
+    for (const p of s.prints) p.y += v * dt;
+    if (s.printDist > 6) { s.printDist = 0; s.stepN++; s.prints.push({ k: 'paw', x: s.dogX + (s.stepN % 2 ? 4 : -4), y: dy + 12 }); }
+    if (s.stepDist > 9) { s.stepDist = 0; s.prints.push({ k: 'boot', x: s.gx + (s.stepN % 2 ? 2 : -3), y: galY() + 13 }); }
+    s.prints = s.prints.filter((p) => p.y < H + 4);
+
+    // Персик: спершу знак оклику вгорі, потім вона мчить згори вниз швидше за поле
+    if (s.cat) {
+      const c = s.cat;
+      if (c.warn > 0) c.warn -= dt; else c.y += (v + 95) * dt;
+      if (!c.hit && Math.abs(c.x - s.dogX) < 10 && Math.abs(c.y - dy) < 11) {
+        c.hit = true; s.lives--; s.events.push('cathit');
+        if (s.lives <= 0) { s.over = true; s.events.push('over'); }
+      }
+      if (c.y > H + 10) { s.cat = null; s.nextCat = 8 + rnd() * 8; }
+    } else if ((s.nextCat -= dt) <= 0) {
+      s.cat = { x: clamp(s.dogX + (rnd() - 0.5) * 16, 10, W - 10), y: -10, warn: 0.7, hit: false };
+      s.events.push('persyk');
+    }
+
+    // Рутік іде туди, куди ведуть, із затримкою повідця; смакота лише трохи зносить її вбік
+    if (s.obey > 0) s.obey -= dt;
+    const maxPull = Math.min(16, 8 + s.t * 0.08);
+    let pull = 0;
+    {
+      let best = Infinity;
+      for (const it of s.items) {
+        if (it.y > dy - 6 || it.y < dy - 60) continue;
+        if (s.obey > 0 && isBad(it.type)) continue;
+        const dist = Math.hypot(it.x - s.dogX, (it.y - dy) * 0.6);
+        if (dist < best) { best = dist; pull = clamp(it.x - s.gx, -maxPull, maxPull); }
+      }
+    }
+    s.dogX += (s.gx + pull - s.dogX) * (1 - Math.exp(-4.2 * dt));
+    s.dogX = clamp(clamp(s.dogX, s.gx - R, s.gx + R), 8, W - 8);
+
+    // їсть головою
+    for (const it of s.items) {
+      if (it.gone) continue;
+      if (Math.abs(it.x - s.dogX) < 8.5 && Math.abs(it.y - (dy - 7)) < 5) {
+        it.gone = true;
+        if (it.type === 'snow') { s.score++; s.events.push('crunch'); }
+        else if (it.type === 'treat') { s.obey = 3; s.events.push('treat'); }
+        else { s.lives--; s.events.push('yuck'); if (s.lives <= 0) { s.over = true; s.events.push('over'); } }
+      } else if (!it.seen && it.y > dy + 6) { it.seen = true; if (isBad(it.type)) s.saved++; }
+    }
+    s.items = s.items.filter((it) => !it.gone && it.y < H + 8);
+
+    // раптом сідає
+    if (!s.over && !s.cat && (s.nextSit -= dt) <= 0) {
+      s.nextSit = 8 + rnd() * 8;
+      const r = rnd();
+      if (r < 0.45) { s.sit = true; s.sitT = 0; s.events.push('sit'); }
+      else { s.biz = { kind: r < 0.8 ? 'pee' : 'poo', t: 0, done: false }; s.events.push(s.biz.kind); }
+    }
+  }
+
+  // ---------- Малювання ----------
+  function draw(s) {
+    g.fillStyle = '#dfeaf3'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#cbdbe9';
+    for (let i = 0; i < 46; i++) g.fillRect((i * 37) % W, Math.floor((i * 53 + s.scroll) % (H + 6)) - 3, i % 5 ? 1 : 2, 1);
+    g.fillStyle = '#ffffff';
+    for (let i = 0; i < 24; i++) g.fillRect((i * 61 + 11) % W, Math.floor((i * 97 + s.scroll) % (H + 6)) - 3, 1, 1);
+    for (const p of s.prints) {
+      const x = Math.round(p.x), y = Math.round(p.y);
+      if (p.k === 'pee') { g.fillStyle = '#f3d861'; g.fillRect(x - 3, y - 1, 7, 5); g.fillRect(x - 4, y, 9, 3); g.fillStyle = '#e6bd2a'; g.fillRect(x - 2, y, 4, 2); }
+      else if (p.k === 'paw') { g.fillStyle = '#a9c0d6'; g.fillRect(x - 1, y, 1, 1); g.fillRect(x + 1, y, 1, 1); g.fillRect(x - 1, y + 1, 3, 2); }   // два пальчики й подушечка
+      else { g.fillStyle = '#9db5cc'; g.fillRect(x, y, 2, 3); g.fillRect(x, y + 4, 2, 1); }                                               // підошва й каблук
+    }
+
+    for (const it of s.items) spr(it.type, it.x, it.y);
+
+    const f = Math.floor(s.scroll / 6) % 2 === 0, dy = dogY(), gy = galY();
+
+    if (s.biz) {
+      // присіла спиною до нас; пісь: під нею росте жовта калюжка, как: тужиться, потім з'являється купка
+      const T = s.biz.t, poo = s.biz.kind === 'poo', dx = Math.round(s.dogX);
+      if (!poo && T > 0.5) {
+        const w = Math.min(9, 1 + Math.floor((T - 0.5) * 6));
+        g.fillStyle = '#f3d861'; g.fillRect(dx - (w >> 1), dy + 9, w, 3);
+      }
+      if (poo && T > 1.5) spr('poo', s.dogX, dy + 14);
+      line(s.gx + 6, gy + 2, s.dogX, dy, '#9a2a17');
+      spr('squat', s.dogX + (poo && T < 1.5 && Math.floor(T * 8) % 2 ? 1 : 0), dy + 3 - (s.biz.done ? 4 : 0));
+    } else if (s.sit) {
+      // гальмує (сніг з-під лап) → розвертається мордою до нас → сідає → роззирається
+      const T = s.sitT;
+      if (T < 0.14) {
+        line(s.gx + 6, gy + 2, s.dogX, dy - 3, '#9a2a17');
+        spr('dogA', s.dogX, dy + 1);
+        g.fillStyle = '#ffffff';
+        const k = Math.round(T * 40);
+        g.fillRect(Math.round(s.dogX) - 9 - k, dy + 8, 2, 2); g.fillRect(Math.round(s.dogX) + 8 + k, dy + 8, 2, 2);
+        g.fillRect(Math.round(s.dogX) - 7 - k, dy + 11, 2, 1); g.fillRect(Math.round(s.dogX) + 6 + k, dy + 11, 2, 1);
+      } else if (T < 0.34) {
+        line(s.gx + 6, gy + 2, s.dogX, dy, '#9a2a17');
+        spr('turn', s.dogX, dy - 1);
+      } else {
+        const c = (T - 0.34) % 4.2;
+        let pose = 'sitC';
+        if (c >= 0.6 && c < 1.4) pose = 'sitL';
+        else if (c >= 1.65 && c < 1.8) pose = 'sitBlink';
+        else if (c >= 2.0 && c < 2.8) pose = 'sitR';
+        else if (c >= 3.2 && c < 4.0) pose = 'sitTongue';
+        line(s.gx + 6, gy + 2, s.dogX, dy + 1, '#9a2a17');
+        spr(pose, s.dogX, dy + (T < 0.42 ? -2 : 0));
+      }
+    } else {
+      line(s.gx + 6, gy + 2, s.dogX, dy - 3, '#9a2a17');
+      spr(f ? 'dogA' : 'dogB', s.dogX, dy);
+      if (s.obey > 0) spr('halo', s.dogX, dy - 14);
+    }
+    spr(s.sit || s.biz ? 'galA' : (f ? 'galA' : 'galB'), s.gx, gy);
+
+    if (s.cat) {
+      if (s.cat.warn > 0) { if (Math.floor(s.cat.warn * 10) % 2 === 0) spr('bang', s.cat.x, 24); }
+      else spr(Math.floor(s.cat.y / 5) % 2 ? 'persykA' : 'persykB', s.cat.x, s.cat.y);
+    }
+  }
+
+  // ---------- Звук ----------
+  let soundOn = false, ac = null;
+  try { soundOn = localStorage.getItem('rutik-proto-sound') === '1'; } catch (e) {}
+  function beep(freq, dur, at) {
+    if (!soundOn) return;
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      const o = ac.createOscillator(), a = ac.createGain(), t0 = ac.currentTime + (at || 0);
+      o.type = 'square'; o.frequency.value = freq;
+      a.gain.setValueAtTime(0.06, t0); a.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      o.connect(a); a.connect(ac.destination); o.start(t0); o.stop(t0 + dur);
+    } catch (e) {}
+  }
+  const SFX = {
+    crunch: () => { beep(660, 0.05); beep(880, 0.06, 0.05); },
+    yuck: () => { beep(180, 0.12); beep(120, 0.2, 0.1); },
+    treat: () => { beep(523, 0.07); beep(659, 0.07, 0.07); beep(784, 0.1, 0.14); },
+    sit: () => { beep(300, 0.08); beep(200, 0.16, 0.08); },
+    cat: () => { beep(900, 0.06); beep(1200, 0.1, 0.07); },
+    go: () => { beep(440, 0.06); beep(660, 0.08, 0.06); },
+    over: () => { beep(392, 0.15); beep(330, 0.15, 0.15); beep(262, 0.3, 0.3); },
+    record: () => { [523, 659, 784, 1047].forEach((fq, i) => beep(fq, 0.1, i * 0.1)); }
+  };
+
+  // ---------- Екран ----------
+  const game = $('game'), stage = $('stage'), cv = $('cv'), bubble = $('bubble'), gobtn = $('gobtn');
+  g = cv.getContext('2d');
+  let s = newGame(), mode = 'start', paused = false, raf = 0, last = 0, bubbleT = 0;
+
+  function resize() {
+    const w = Math.min(window.innerWidth, 480), h = window.innerHeight;
+    scale = Math.max(2, Math.floor(w / W));
+    H = Math.ceil(h / scale);
+    cv.width = W; cv.height = H;
+    cv.style.width = W * scale + 'px'; cv.style.height = H * scale + 'px';
+    stage.style.width = W * scale + 'px';
+    g.imageSmoothingEnabled = false;
+  }
+
+  const pick = (list) => list[Math.floor(Math.random() * list.length)];
+  const YUCK = ['Фу!', 'Рутік, ні!', 'Малявка, плюнь!', 'Це не морозиво!'];
+  const SIT = ['Рутік, чого ти сіла?', 'Рутік, ну ходімо вже!', 'Малявка, ми так не домовлялися', 'Що ти там побачила?', 'Рутік, холодно ж!', 'І довго ми сидітимемо?', 'Рутік, я рахую до трьох'];
+  const CAT = ['Рутік, не чіпай Персика!', 'Персику, тікай!', 'Це ж Персик, а не іграшка!'];
+  let sitSay = 0, sitLine = 0;
+  function say(text, secs) { bubble.textContent = text; bubble.classList.add('on'); bubbleT = secs || 1.1; }
+  function jolt() { stage.classList.remove('shake'); void stage.offsetWidth; stage.classList.add('shake'); }
+  function hud() {
+    $('scoreN').textContent = s.score;
+    $('lives').innerHTML = [0, 1, 2].map((i) => '<span class="' + (i < s.lives ? '' : 'gone') + '">🪥</span>').join('');
+    $('chip').classList.toggle('on', s.obey > 0 && mode === 'play');
+    const clean = !!(s.biz && s.biz.done);
+    gobtn.textContent = clean ? 'Прибрати за Рутік' : 'Рутік, ходім-ходім';
+    gobtn.classList.toggle('on', (s.sit || clean) && mode === 'play');
+  }
+  function handle(ev) {
+    if (ev === 'crunch') { SFX.crunch(); const el = $('score'); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+    else if (ev === 'yuck') { SFX.yuck(); say(pick(YUCK)); jolt(); if (navigator.vibrate) navigator.vibrate(60); }
+    else if (ev === 'treat') { SFX.treat(); say('Отак, розумниця'); }
+    else if (ev === 'persyk') { SFX.cat(); say('Обережно, Персик!', 0.9); }
+    else if (ev === 'cathit') { SFX.yuck(); say(pick(CAT), 1.4); jolt(); if (navigator.vibrate) navigator.vibrate(60); }
+    else if (ev === 'sit') { SFX.sit(); sitLine = 0; sitSay = 2.6; say(SIT[0], 2); jolt(); if (navigator.vibrate) navigator.vibrate(30); }
+    else if (ev === 'pee') { SFX.sit(); say(pick(['О, пісь!', 'Давай, Малявка', 'Нарешті!']), 1.8); }
+    else if (ev === 'peedone') { SFX.treat(); say(pick(['Пісь є, молодець!', 'Гарна дівчинка!', 'Запишу в Рутік']), 1.2); }
+    else if (ev === 'poo') { SFX.sit(); say(pick(['Давай-давай…', 'Не поспішай', 'Тільки не на доріжці!']), 1.8); }
+    else if (ev === 'poodone') { SFX.treat(); say(pick(['Как є! Де пакетик?', 'Молодець. Зараз приберу']), 2.5); }
+    else if (ev === 'cleaned') { SFX.go(); say('Прибрано, ходімо', 0.9); }
+    else if (ev === 'go') { SFX.go(); bubble.classList.remove('on'); }
+    else if (ev === 'over') { SFX.over(); setTimeout(gameOver, 700); }
+  }
+
+  function records(myBest) {
+    return [{ name: 'Світлана', best: 41 }, { name: 'Юрій', best: myBest, me: true }].sort((a, b) => b.best - a.best);
+  }
+  function myBest() { try { return +localStorage.getItem('rutik-proto-best') || 0; } catch (e) { return 0; } }
+  function table(el, best) {
+    el.innerHTML = records(best).map((r) => '<div class="row' + (r.me ? ' me' : '') + '"><span>' + r.name + (r.me ? ' (ви)' : '') + '</span><b>' + r.best + '</b></div>').join('');
+  }
+  function verdict(n) {
+    if (n < 10) return 'Мити зуби. Двічі.';
+    if (n < 30) return 'Нормальна прогулянка, зуби все одно мити.';
+    if (n < 60) return 'Майже вихована собака.';
+    return 'Ідеальна прогулянка. Не вірю.';
+  }
+  function show(m) {
+    mode = m;
+    $('pStart').classList.toggle('on', m === 'start');
+    $('pOver').classList.toggle('on', m === 'over');
+    if (m === 'start') table($('tStart'), myBest());
+    hud();
+  }
+  function start() { s = newGame(); bubble.classList.remove('on'); show('play'); }
+  function gameOver() {
+    if (mode !== 'play') return;
+    const prev = myBest(), isNew = s.score > prev;
+    if (isNew) { try { localStorage.setItem('rutik-proto-best', String(s.score)); } catch (e) {} SFX.record(); }
+    $('oScore').textContent = s.score;
+    $('oSaved').textContent = 'Врятовано від ' + s.saved + ' ' + plural(s.saved, 'гидоти', 'гидот', 'гидот') + '. За прогулянку: ' + s.pee + ' пісь, ' + s.poo + ' как.';
+    $('oVerdict').textContent = verdict(s.score);
+    $('oNew').hidden = !isNew;
+    table($('tOver'), Math.max(prev, s.score));
+    show('over');
+  }
+  function plural(n, one, few, many) {
+    const a = n % 10, b = n % 100;
+    if (a === 1 && b !== 11) return one;
+    if (a >= 2 && a <= 4 && (b < 12 || b > 14)) return few;
+    return many;
+  }
+
+  function frame(ms) {
+    raf = requestAnimationFrame(frame);
+    const dt = Math.min(0.05, (ms - last) / 1000 || 0); last = ms;
+    if (mode === 'play' && !paused) {
+      step(s, dt, Math.random);
+      const evs = s.events.splice(0);
+      evs.forEach(handle);
+      if (evs.length || s.obey > 0 || $('chip').classList.contains('on')) hud();
+    } else if (mode === 'start' && !paused) {
+      s.scroll += 20 * dt;                 // тло повільно пливе під початковим екраном
+    }
+    if (mode === 'play' && !paused && s.sit && (sitSay -= dt) <= 0) {   // поки сидить, Світлана питає далі, щоразу інакше
+      let n; do { n = 1 + Math.floor(Math.random() * (SIT.length - 1)); } while (n === sitLine);
+      sitLine = n; sitSay = 2.6; say(SIT[n], 2);
+    }
+    if (bubbleT > 0 && (bubbleT -= dt) <= 0) bubble.classList.remove('on');
+    bubble.style.left = clamp(s.gx, 22, W - 22) * scale + 'px';
+    bubble.style.top = (galY() - 13) * scale + 'px';
+    draw(s);
+  }
+
+  function open() {
+    game.classList.add('open'); document.body.classList.add('playing');
+    resize(); s = newGame(); paused = false; $('pause').classList.remove('on');
+    show('start'); last = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);
+  }
+  function close() { game.classList.remove('open'); document.body.classList.remove('playing'); cancelAnimationFrame(raf); mode = 'start'; }
+
+  // керування: Світлана йде туди, де палець; палець тримаємо нижче за героїв
+  function point(e) {
+    if (mode !== 'play') return;
+    const r = cv.getBoundingClientRect();
+    s.tx = clamp((e.clientX - r.left) / scale, 8, W - 8);
+  }
+  stage.addEventListener('pointerdown', (e) => {
+    if (paused) { paused = false; $('pause').classList.remove('on'); last = performance.now(); return; }
+    if (e.target.closest('button')) return;
+    try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+    point(e);
+  });
+  stage.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || e.buttons || e.pressure > 0) point(e); });
+  game.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.addEventListener('touchmove', (e) => { if (game.classList.contains('open') && !e.target.closest('.panel')) e.preventDefault(); }, { passive: false });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && mode === 'play' && game.classList.contains('open')) { paused = true; $('pause').classList.add('on'); }
+  });
+  window.addEventListener('resize', () => { if (game.classList.contains('open')) resize(); });
+
+  gobtn.addEventListener('pointerdown', (e) => { e.stopPropagation(); resume(s); s.events.splice(0).forEach(handle); hud(); });
+  $('go').addEventListener('click', start);
+  $('again').addEventListener('click', start);
+  $('enough').addEventListener('click', close);
+  $('close').addEventListener('click', close);
+  const snd = $('snd');
+  const sndIcon = () => { snd.textContent = soundOn ? '🔊' : '🔇'; };
+  snd.addEventListener('click', () => { soundOn = !soundOn; try { localStorage.setItem('rutik-proto-sound', soundOn ? '1' : '0'); } catch (e) {} sndIcon(); beep(660, 0.06); });
+  sndIcon();
+
+  // подвійний тап по логотипу: два дотики до 350 мс
+  let lastTap = 0;
+  $('logo').addEventListener('click', () => {
+    const now = Date.now();
+    if (now - lastTap < 350) { lastTap = 0; open(); } else lastTap = now;
+  });
+
+  window.__proto = { newGame, step, resume, SPR, PAL, draw, setG: (c) => { g = c; }, setH: (h) => { H = h; } };
+})();
+</script>
+</body>
+</html>

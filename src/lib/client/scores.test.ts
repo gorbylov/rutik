@@ -14,7 +14,7 @@ test('loadScores and saveScore return the parsed table', async () => {
 test.each([
 	['network error', async () => { throw new TypeError('failed'); }],
 	['server error', async () => new Response('x', { status: 500 })],
-	['redirected to login', async () => Object.defineProperty(new Response('<html>'), 'redirected', { value: true })],
+	['redirected to login', async () => Object.defineProperty(new Response('{"rows":[]}', { status: 200 }), 'redirected', { value: true })],
 	['not json', async () => new Response('<html>')],
 	['wrong shape', async () => new Response('{"rows":"no"}')]
 ])('%s gives null instead of throwing', async (_name, fetchFn) => {

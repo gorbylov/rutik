@@ -108,6 +108,7 @@
 	}
 
 	function start() {
+		sound.unlock(); // це дотик користувача: на iOS саме він будить аудіо
 		clearTimeout(overTimer);
 		gameNo++;
 		ending = false;
@@ -128,8 +129,7 @@
 		if (saved?.newBest) play('record');
 	}
 
-	function goOn(e: PointerEvent) {
-		e.stopPropagation();
+	function goOn() {
 		resume(s);
 		s.events.splice(0).forEach(handle);
 		hud();
@@ -139,9 +139,14 @@
 		soundOn = sound.toggle();
 	}
 
+	// Блокування прокрутки знімається окремо від решти монтування: закриття гри завжди прибирає клас.
+	$effect(() => {
+		document.body.classList.add('playing');
+		return () => document.body.classList.remove('playing');
+	});
+
 	onMount(() => {
 		g = canvas.getContext('2d');
-		document.body.classList.add('playing');
 		resize();
 		s = newGame(s.h);
 		show('start');
@@ -151,7 +156,7 @@
 			last = performance.now();
 		function frame(ms: number) {
 			raf = requestAnimationFrame(frame);
-			const dt = Math.min(0.05, (ms - last) / 1000 || 0);
+			const dt = Math.min(0.05, Math.max(0, (ms - last) / 1000) || 0);
 			last = ms;
 			if (mode === 'play' && !paused) {
 				step(s, dt, Math.random);
@@ -189,6 +194,7 @@
 				last = performance.now();
 				return;
 			}
+			// Дотик по кнопці не веде Світлану: делегування подій Svelte 5 робить stopPropagation марним.
 			if ((e.target as Element).closest('button')) return;
 			try {
 				stage.setPointerCapture(e.pointerId);
@@ -225,7 +231,6 @@
 			document.removeEventListener('touchmove', noScroll);
 			document.removeEventListener('visibilitychange', onVisibility);
 			window.removeEventListener('resize', resize);
-			document.body.classList.remove('playing');
 		};
 	});
 </script>

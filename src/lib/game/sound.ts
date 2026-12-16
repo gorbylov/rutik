@@ -4,13 +4,22 @@ export type Sfx = 'crunch' | 'yuck' | 'treat' | 'sit' | 'go' | 'cat' | 'over' | 
 
 const KEY = 'rutik-game-sound';
 
-export function createSound(): { readonly on: boolean; toggle(): boolean; play(name: Sfx): void } {
+export function createSound(): { readonly on: boolean; toggle(): boolean; play(name: Sfx): void; unlock(): void } {
 	let on = false;
 	let ac: AudioContext | null = null;
 	try {
 		on = localStorage.getItem(KEY) === '1';
 	} catch {
 		/* сховища немає — лишається вимкнено */
+	}
+
+	// Після браузерного автозапуску контекст може бути призупинений (iOS): будимо, відмову ігноруємо.
+	function wake() {
+		try {
+			if (ac && ac.state === 'suspended') void ac.resume().catch(() => {});
+		} catch {
+			/* звук не критичний */
+		}
 	}
 
 	function beep(freq: number, dur: number, at = 0) {
@@ -20,6 +29,7 @@ export function createSound(): { readonly on: boolean; toggle(): boolean; play(n
 			const Ctor = w.AudioContext ?? w.webkitAudioContext;
 			if (!Ctor) return;
 			ac = ac ?? new Ctor();
+			wake();
 			const o = ac.createOscillator(),
 				a = ac.createGain(),
 				t0 = ac.currentTime + at;
@@ -63,6 +73,18 @@ export function createSound(): { readonly on: boolean; toggle(): boolean; play(n
 		},
 		play(name) {
 			SFX[name]();
+		},
+		// Виклик із дотику користувача: створює контекст і будить його, щоб біпи з циклу кадрів були чутні.
+		unlock() {
+			if (!on) return;
+			try {
+				const w = window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
+				const Ctor = w.AudioContext ?? w.webkitAudioContext;
+				if (Ctor) ac = ac ?? new Ctor();
+			} catch {
+				/* звук не критичний */
+			}
+			wake();
 		}
 	};
 }

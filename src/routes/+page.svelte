@@ -76,13 +76,24 @@
 		noticeTimer = setTimeout(() => (notice = null), 3500);
 	}
 
+	// Спершу перевіряємо, чи сервер відповідає: невдале оновлення даних замінило б застосунок сторінкою помилки.
+	function reload() {
+		void refreshWhenReachable({ fetchFn: fetch, invalidate: invalidateAll, goToLogin: () => location.assign('/login') });
+	}
+
+	function closeGame() {
+		playing = false;
+		// Фонове оновлення під час гри пропускалось: підтягуємо дані одразу після закриття.
+		now = Date.now();
+		reload();
+	}
+
 	// Час іде: раз на 30 секунд оновлюємо «N хв тому» й дані; при поверненні на вкладку одразу.
 	$effect(() => {
 		const refresh = () => {
 			if (document.visibilityState !== 'visible') return;
 			now = Date.now();
-			// Спершу перевіряємо, чи сервер відповідає: невдале оновлення даних замінило б застосунок сторінкою помилки.
-			if (!editing && !editingAccident && !playing) void refreshWhenReachable({ fetchFn: fetch, invalidate: invalidateAll, goToLogin: () => location.assign('/login') });
+			if (!editing && !editingAccident && !playing) reload();
 		};
 		const timer = setInterval(refresh, 30_000);
 		document.addEventListener('visibilitychange', refresh);
@@ -189,7 +200,7 @@
 <EditSheet bind:walk={editing} maxLocalInput={data.maxLocalInput} />
 <AccidentSheet bind:accident={editingAccident} maxLocalInput={data.maxLocalInput} />
 
-{#if playing && Game}<Game onclose={() => (playing = false)} />{/if}
+{#if playing && Game}<Game onclose={closeGame} />{/if}
 
 {#if notice}
 	<div class="toast body" class:is-error={notice.error} role="status">{notice.text}</div>

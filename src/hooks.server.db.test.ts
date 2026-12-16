@@ -23,7 +23,7 @@ function run(path: string, token?: string, method = 'GET') {
 }
 
 test.each([
-	['/', 'GET'], ['/history', 'GET'], ['/logout', 'POST'], ['/?/walk', 'POST'], ['/?/delete', 'POST'], ['/anything/else', 'GET']
+	['/', 'GET'], ['/history', 'GET'], ['/logout', 'POST'], ['/?/walk', 'POST'], ['/?/delete', 'POST'], ['/game/scores', 'GET'], ['/game/scores', 'POST'], ['/anything/else', 'GET']
 ])('%s %s without a session goes to /login', async (path, method) => {
 	expect(await run(path, undefined, method).result).toBe('/login');
 	expect(await run(path, 'garbage', method).result).toBe('/login');

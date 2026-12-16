@@ -56,3 +56,10 @@ export const SPR: Record<SpriteName, readonly string[]> = {
 	bang: ['ZZ', 'ZZ', 'ZZ', 'ZZ', '..', 'ZZ'],
 	halo: ['.ddddd.', 'd.....d', '.ddddd.']
 };
+
+// Кольори малювання поза спрайтами: фактура снігу, сліди, калюжка
+export const SNOW_SHADE = '#cbdbe9';
+export const PAW_COLOR = '#a9c0d6';
+export const BOOT_COLOR = '#9db5cc';
+export const PUDDLE_COLOR = '#f3d861';
+export const PUDDLE_DARK = '#e6bd2a';

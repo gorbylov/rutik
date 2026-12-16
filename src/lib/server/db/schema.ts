@@ -68,3 +68,14 @@ export const remindersSent = pgTable(
 	},
 	(t) => [primaryKey({ columns: [t.localDate, t.slot] })]
 );
+
+export const gameScores = pgTable(
+	'game_scores',
+	{
+		userId: integer('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+		best: smallint('best').notNull(),
+		bestAt: ts('best_at').notNull(),
+		games: integer('games').notNull()
+	},
+	(t) => [check('game_scores_best_range', sql`${t.best} between 0 and 9999`)]
+);

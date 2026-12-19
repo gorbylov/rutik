@@ -237,9 +237,9 @@
 	.home-chip.fresh { animation: appear 150ms ease-out; }
 	@keyframes appear { from { opacity: 0; transform: translateY(-4px); } }
 	@media (prefers-reduced-motion: reduce) { .face, .home-chip.fresh { animation: none; } }
-	.turn { display: flex; align-items: center; gap: var(--space-3); background: var(--surface); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); }
-	.turn.is-mine { background: none; border: 2px solid var(--ink); padding: calc(var(--space-2) - 2px) calc(var(--space-3) - 2px); }
-	.turn.is-late { border: 2px solid var(--late); padding: calc(var(--space-2) - 2px) calc(var(--space-3) - 2px); }
+	.turn { display: flex; align-items: center; gap: var(--space-3); background: var(--surface); border-radius: var(--radius-md); padding: var(--space-1) var(--space-3); }
+	.turn.is-mine { background: none; border: 2px solid var(--ink); padding: calc(var(--space-1) - 2px) calc(var(--space-3) - 2px); }
+	.turn.is-late { border: 2px solid var(--late); padding: calc(var(--space-1) - 2px) calc(var(--space-3) - 2px); }
 	.turn.is-late .who { color: var(--late); }
 	.turn-text { min-width: 0; }
 	.turn-text > div { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

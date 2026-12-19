@@ -58,8 +58,3 @@ export function turnOf(
 	const when = next.dogDate === today ? label[0].toUpperCase() + label.slice(1) : `Завтра, ${label}`;
 	return { ...who, when };
 }
-
-/** Скільки клітинок у кожної людини зі списку (нуль теж), у порядку списку. */
-export function weekTotals(cells: ScheduleCell[], people: Person[]): { id: number; name: string; count: number }[] {
-	return people.map((p) => ({ id: p.id, name: p.name, count: cells.filter((c) => c.userId === p.id).length }));
-}

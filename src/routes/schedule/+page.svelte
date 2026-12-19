@@ -2,12 +2,11 @@
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import PersonBadge from '#lib/components/PersonBadge.svelte';
-	import { DAY_FULL, DAY_SHORT, SLOT_LABELS, nextPerson, weekTotals, whoOf } from '#lib/walks/schedule.ts';
+	import { DAY_FULL, DAY_SHORT, SLOT_LABELS, nextPerson, whoOf } from '#lib/walks/schedule.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	const meId = $derived(data.user?.id ?? 0);
-	const totals = $derived(weekTotals(data.cells, data.people));
 	let busy = $state(false);
 	let status: { ok: boolean; text: string } | null = $state(null);
 	const slots = [0, 1, 2] as const;
@@ -95,16 +94,6 @@
 		{#each data.people as p (p.id)}
 			<span><PersonBadge name={p.name} mine={p.id === meId} size="mini" />{p.name}</span>
 		{/each}
-		<span class="muted">жовта рамка: наступна прогулянка</span>
-	</div>
-
-	<div class="totals">
-		<div class="label">На тиждень: {totals.map((t) => `${t.name} ${t.count}`).join(', ')}</div>
-		<div class="bar" aria-hidden="true">
-			{#each totals as t (t.id)}
-				<i class:mine={t.id === meId} style="width:{(t.count / 21) * 100}%"></i>
-			{/each}
-		</div>
 	</div>
 
 	<p class="status label" class:danger={status && !status.ok} role="status">{status?.text ?? ''}</p>
@@ -126,10 +115,6 @@
 	.pick[aria-disabled='true'] { opacity: 0.6; }
 	.legend { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-4); align-items: center; }
 	.legend span { display: inline-flex; align-items: center; gap: var(--space-2); }
-	.totals { background: var(--surface); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
-	.bar { display: flex; height: 12px; border-radius: var(--radius-pill); overflow: hidden; border: 2px solid var(--control-border); }
-	.bar i { display: block; height: 100%; background: var(--surface); }
-	.bar i.mine { background: var(--cone); }
 	.status { color: var(--leaf); min-height: 20px; }
 	.status.danger { color: var(--danger); }
 </style>

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { nextPerson, parseCell, turnOf, weekTotals, weekdayOf, whoOf } from './schedule';
+import { nextPerson, parseCell, turnOf, weekdayOf, whoOf } from './schedule';
 import type { Slot } from './types';
 
 const people = [{ id: 1, name: 'Юра' }, { id: 3, name: 'Світлана' }];
@@ -47,9 +47,4 @@ test('turnOf: today, tomorrow and the week boundary', () => {
 	// Неділя 2026-12-13, усе зроблено: наступна — ранок понеділка.
 	expect(turnOf(cells, people, 3, { slot: 0, dogDate: '2026-12-14' }, '2026-12-13')).toEqual({ name: 'Світлана', mine: true, when: 'Завтра, ранок' });
 	expect(turnOf([], people, 1, { slot: 0, dogDate: '2026-12-14' }, '2026-12-13')).toBeNull();
-});
-
-test('weekTotals counts every listed person', () => {
-	expect(weekTotals(cells, people)).toEqual([{ id: 1, name: 'Юра', count: 7 }, { id: 3, name: 'Світлана', count: 14 }]);
-	expect(weekTotals([], people).map((t) => t.count)).toEqual([0, 0]);
 });

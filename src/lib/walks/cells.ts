@@ -3,7 +3,7 @@ import { expectedSlotMinutes, nextWalk } from './forecast';
 import { atDogDayMinutes, dogDate } from './time';
 import type { Settings, Slot, Walk } from './types';
 
-export type DayCell = { kind: 'walk'; walk: Walk } | { kind: 'expected'; at: Date } | { kind: 'none' };
+export type DayCell = { kind: 'walk'; walk: Walk } | { kind: 'expected'; at: Date; slot: Slot } | { kind: 'none' };
 
 const CELLS = 3;
 
@@ -19,17 +19,17 @@ export function dayCells(walks: Walk[], now: Date, s: Settings): DayCell[] {
 		.sort((a, b) => a.walkedAt.getTime() - b.walkedAt.getTime() || a.id - b.id)
 		.map((walk) => ({ kind: 'walk', walk }));
 
-	const upcoming: Date[] = [];
+	const upcoming: { at: Date; slot: Slot }[] = [];
 	const next = nextWalk(walks, now, s);
 	if (next.dogDate === today) {
-		upcoming.push(next.at);
+		upcoming.push({ at: next.at, slot: next.slot });
 		for (let slot = next.slot + 1; slot < 3; slot++) {
-			upcoming.push(atDogDayMinutes(today, expectedSlotMinutes(slot as Slot, walks, now, s), s));
+			upcoming.push({ at: atDogDayMinutes(today, expectedSlotMinutes(slot as Slot, walks, now, s), s), slot: slot as Slot });
 		}
 	}
 	while (cells.length < CELLS) {
-		const at = upcoming.shift();
-		cells.push(at ? { kind: 'expected', at } : { kind: 'none' });
+		const e = upcoming.shift();
+		cells.push(e ? { kind: 'expected', at: e.at, slot: e.slot } : { kind: 'none' });
 	}
 	return cells;
 }

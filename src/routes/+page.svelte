@@ -9,6 +9,7 @@
 	import DayCells from '#lib/components/DayCells.svelte';
 	import EditSheet from '#lib/components/EditSheet.svelte';
 	import HomeSwitch from '#lib/components/HomeSwitch.svelte';
+	import PersonBadge from '#lib/components/PersonBadge.svelte';
 	import PlacePicker from '#lib/components/PlacePicker.svelte';
 	import ProfileMenu from '#lib/components/ProfileMenu.svelte';
 	import Stepper from '#lib/components/Stepper.svelte';
@@ -125,6 +126,16 @@
 		{/if}
 	</section>
 
+	{#if data.turn}
+		<div class="turn" class:is-mine={data.turn.mine && !late} class:is-late={late} role="status">
+			<PersonBadge name={data.turn.name} mine={data.turn.mine} />
+			<div>
+				<div class="caption muted">{data.turn.when}, {late ? 'вже час' : `≈ ${data.turn.time}`}</div>
+				<div class="action who">{data.turn.mine ? 'Твоя черга гуляти' : `Гуляє ${data.turn.name}`}</div>
+			</div>
+		</div>
+	{/if}
+
 	<p class="title" class:late>
 		{#if sincePee}
 			Малявка не пісяна<br />{sincePee}
@@ -226,6 +237,10 @@
 	.home-chip.fresh { animation: appear 150ms ease-out; }
 	@keyframes appear { from { opacity: 0; transform: translateY(-4px); } }
 	@media (prefers-reduced-motion: reduce) { .face, .home-chip.fresh { animation: none; } }
+	.turn { display: flex; align-items: center; gap: var(--space-3); background: var(--surface); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); }
+	.turn.is-mine { background: none; border: 2px solid var(--ink); padding: calc(var(--space-2) - 2px) calc(var(--space-3) - 2px); }
+	.turn.is-late { border: 2px solid var(--late); padding: calc(var(--space-2) - 2px) calc(var(--space-3) - 2px); }
+	.turn.is-late .who { color: var(--late); }
 	.brand { display: flex; align-items: center; gap: var(--space-3); }
 	.logo-round { width: 72px; height: 72px; flex: none; border-radius: 50%; overflow: hidden; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 	.logo-round img { display: block; width: 100%; height: 100%; }

@@ -6,6 +6,7 @@ import { db } from '../lib/server/db';
 import { walks } from '../lib/server/db/schema';
 import { sendSlack } from '../lib/server/slack';
 import { createAccident } from '../lib/server/accidents/repo';
+import { setScheduleCell } from '../lib/server/schedule/repo';
 import { createWalk, updateWalk } from '../lib/server/walks/repo';
 import type { AccidentView, CellView } from '../lib/server/walks/view';
 import { k } from '../lib/walks/testkit';
@@ -168,6 +169,29 @@ test('load returns at least three cells; expected ones carry ISO and Kyiv time',
 		expect(Number.isNaN(Date.parse(c.at))).toBe(false);
 		expect(c.time).toMatch(/^\d{2}:\d{2}$/);
 	}
+});
+
+const fill = async (userId: number) => {
+	for (let weekday = 0; weekday < 7; weekday++) for (const slot of [0, 1, 2] as const) await setScheduleCell({ weekday, slot, userId });
+};
+test('empty schedule: no turn, expected cells have no name', async () => {
+	const data = (await load(event(user))) as Home;
+	expect(data.turn).toBeNull();
+	for (const c of data.cells) if (c.kind === 'expected') expect(c).toMatchObject({ who: null, mine: false });
+});
+test('my turn: turn and expected cells are mine', async () => {
+	await fill(user.id);
+	const data = (await load(event(user))) as Home;
+	expect(data.turn).toMatchObject({ name: 'Олена', mine: true });
+	expect(data.turn!.time).toMatch(/^\d{2}:\d{2}$/);
+	expect(data.turn!.when).toMatch(/^(Завтра, )?(ранок|обід|вечір)$/i);
+	for (const c of data.cells) if (c.kind === 'expected') expect(c).toMatchObject({ who: 'Олена', mine: true });
+});
+test('partner\'s turn: named, not mine', async () => {
+	const partner = await addUser('yuriy@example.com', 'Юра');
+	await fill(partner);
+	const data = (await load(event(user))) as Home;
+	expect(data.turn).toMatchObject({ name: 'Юра', mine: false });
 });
 
 test('editAccident and deleteAccident actions do not notify Slack', async () => {

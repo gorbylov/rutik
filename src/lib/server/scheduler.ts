@@ -2,10 +2,23 @@
 import cron from 'node-cron';
 import { decideReminder } from '../walks/forecast';
 import { slackReminderText } from '../walks/format';
+import { weekdayOf } from '../walks/schedule';
+import type { Slot } from '../walks/types';
 import { addDays, dogDate } from '../walks/time';
 import { config } from './config';
+import { scheduleOwner } from './schedule/repo';
 import { sendSlack } from './slack';
 import { markReminderSent, recentWalks, sentReminderKeys } from './walks/repo';
+
+/** Ім'я того, чия черга; без імені, якщо клітинка нічия або запит не вдався (нагадування важливіше за ім'я). */
+async function turnName(date: string, slot: Slot): Promise<string | null> {
+	try {
+		return (await scheduleOwner(weekdayOf(date), slot))?.name ?? null;
+	} catch (e) {
+		console.error('Нагадування: не вдалося визначити чергу:', e instanceof Error ? e.message : e);
+		return null;
+	}
+}
 
 /** Один крок перевірки. 'silenced': нагадування припало на тихі години, ключ записано, у Slack нічого. */
 export async function reminderTick(now: Date): Promise<'none' | 'sent' | 'silenced'> {
@@ -18,7 +31,7 @@ export async function reminderTick(now: Date): Promise<'none' | 'sent' | 'silenc
 	// Спершу позначка: якщо Slack недоступний, наступний тик не повторює нагадування.
 	if (!(await markReminderSent(decision.dogDate, decision.slot, now))) return 'none';
 	if (!decision.send) return 'silenced';
-	await sendSlack(slackReminderText(walks.at(-1) ?? null, now, s));
+	await sendSlack(slackReminderText(walks.at(-1) ?? null, now, s, await turnName(decision.dogDate, decision.slot)));
 	return 'sent';
 }
 

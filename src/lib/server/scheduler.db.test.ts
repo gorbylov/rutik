@@ -3,9 +3,14 @@ import { addUser, resetDb } from '../../../test/db';
 import { k } from '../walks/testkit';
 import { reminderTick } from './scheduler';
 import { sendSlack } from './slack';
+import { scheduleOwner, setScheduleCell } from './schedule/repo';
 import { createWalk } from './walks/repo';
 
 vi.mock('./slack', () => ({ sendSlack: vi.fn() }));
+vi.mock('./schedule/repo', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('./schedule/repo')>();
+	return { ...actual, scheduleOwner: vi.fn(actual.scheduleOwner) };
+});
 
 let userId: number;
 beforeEach(async () => {
@@ -62,4 +67,37 @@ test('a reminder that falls due in quiet hours is marked once and not sent', asy
 	expect(await reminderTick(k('2026-12-11T22:10'))).toBe('silenced');
 	expect(await reminderTick(k('2026-12-11T22:11'))).toBe('none');
 	expect(sendSlack).not.toHaveBeenCalled();
+});
+
+// 2026-12-11 — п'ятниця (день 4)
+test('the reminder names whose turn it is', async () => {
+	await setScheduleCell({ weekday: 4, slot: 2, userId });
+	await walkAt('2026-12-11T07:45');
+	await walkAt('2026-12-11T14:10');
+	expect(await reminderTick(k('2026-12-11T20:30'))).toBe('sent');
+	expect(vi.mocked(sendSlack).mock.calls[0][0]).toBe('⏰ Час вигуляти Рутіка. Черга: Юрій. Остання прогулянка була о 14:10 (6 год тому).');
+});
+
+test("another slot's owner is not named", async () => {
+	await setScheduleCell({ weekday: 4, slot: 1, userId });
+	expect(await reminderTick(k('2026-12-11T08:30'))).toBe('sent');
+	expect(vi.mocked(sendSlack).mock.calls[0][0]).toBe('⏰ Час вигуляти Рутіка.');
+});
+
+test('a failing owner lookup still sends the reminder, without a name', async () => {
+	vi.mocked(scheduleOwner).mockRejectedValueOnce(new Error('db down'));
+	const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+	expect(await reminderTick(k('2026-12-11T08:30'))).toBe('sent');
+	expect(vi.mocked(sendSlack).mock.calls[0][0]).toBe('⏰ Час вигуляти Рутіка.');
+	expect(log).toHaveBeenCalledTimes(1);
+	log.mockRestore();
+});
+
+test('a silenced reminder does not look up the owner', async () => {
+	vi.mocked(scheduleOwner).mockClear();
+	await walkAt('2026-12-11T07:45');
+	await walkAt('2026-12-11T14:10');
+	for (let d = 6; d <= 10; d++) await walkAt(`2026-12-${String(d).padStart(2, '0')}T21:40`);
+	expect(await reminderTick(k('2026-12-11T22:10'))).toBe('silenced');
+	expect(scheduleOwner).not.toHaveBeenCalled();
 });

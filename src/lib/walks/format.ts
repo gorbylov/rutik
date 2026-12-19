@@ -58,8 +58,8 @@ export function slackWalkText(w: Walk, userName: string, s: Settings): string {
 	return `🐕 Рутіка вигуляно о ${fmtTime(w.walkedAt, s.tz)} · ${userName} · ${marksText(w)}`;
 }
 
-export function slackReminderText(last: Walk | null, now: Date, s: Settings): string {
-	const head = '⏰ Час вигуляти Рутіка.';
+export function slackReminderText(last: Walk | null, now: Date, s: Settings, turn: string | null = null): string {
+	const head = turn ? `⏰ Час вигуляти Рутіка. Черга: ${turn}.` : '⏰ Час вигуляти Рутіка.';
 	if (!last) return head;
 	return `${head} Остання прогулянка була о ${fmtTime(last.walkedAt, s.tz)} (${ago(last.walkedAt, now, s)}).`;
 }

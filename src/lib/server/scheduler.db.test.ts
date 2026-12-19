@@ -87,10 +87,13 @@ test("another slot's owner is not named", async () => {
 test('a failing owner lookup still sends the reminder, without a name', async () => {
 	vi.mocked(scheduleOwner).mockRejectedValueOnce(new Error('db down'));
 	const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-	expect(await reminderTick(k('2026-12-11T08:30'))).toBe('sent');
-	expect(vi.mocked(sendSlack).mock.calls[0][0]).toBe('⏰ Час вигуляти Рутіка.');
-	expect(log).toHaveBeenCalledTimes(1);
-	log.mockRestore();
+	try {
+		expect(await reminderTick(k('2026-12-11T08:30'))).toBe('sent');
+		expect(vi.mocked(sendSlack).mock.calls[0][0]).toBe('⏰ Час вигуляти Рутіка.');
+		expect(log).toHaveBeenCalledTimes(1);
+	} finally {
+		log.mockRestore();
+	}
 });
 
 test('a silenced reminder does not look up the owner', async () => {

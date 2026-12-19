@@ -128,8 +128,8 @@
 
 	{#if data.turn}
 		<div class="turn" class:is-mine={data.turn.mine && !late} class:is-late={late} role="status">
-			<PersonBadge name={data.turn.name} mine={data.turn.mine} />
-			<div>
+			<PersonBadge name={data.turn.name} mine={data.turn.mine} ground={!data.turn.mine} />
+			<div class="turn-text">
 				<div class="caption muted">{data.turn.when}, {late ? 'вже час' : `≈ ${data.turn.time}`}</div>
 				<div class="action who">{data.turn.mine ? 'Твоя черга гуляти' : `Гуляє ${data.turn.name}`}</div>
 			</div>
@@ -241,6 +241,8 @@
 	.turn.is-mine { background: none; border: 2px solid var(--ink); padding: calc(var(--space-2) - 2px) calc(var(--space-3) - 2px); }
 	.turn.is-late { border: 2px solid var(--late); padding: calc(var(--space-2) - 2px) calc(var(--space-3) - 2px); }
 	.turn.is-late .who { color: var(--late); }
+	.turn-text { min-width: 0; }
+	.turn-text > div { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.brand { display: flex; align-items: center; gap: var(--space-3); }
 	.logo-round { width: 72px; height: 72px; flex: none; border-radius: 50%; overflow: hidden; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 	.logo-round img { display: block; width: 100%; height: 100%; }

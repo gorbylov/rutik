@@ -27,7 +27,7 @@
 			<div class="cell is-empty" class:is-late={late}>
 				<span class="action">≈ {cell.time}</span>
 				{#if cell.who}
-					<span class="caption who-line"><PersonBadge name={cell.who} mine={cell.mine} size="mini" />{cell.mine ? 'ти' : cell.who}</span>
+					<span class="caption who-line"><PersonBadge name={cell.who} mine={cell.mine} size="mini" /><span class="who-name">{cell.mine ? 'ти' : cell.who}</span></span>
 				{/if}
 				<span class="caption">{late ? 'вже час' : 'очікуємо'}</span>
 			</div>
@@ -41,11 +41,12 @@
 </div>
 
 <style>
-	.cells { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); margin-top: var(--space-2); }
+	.cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); margin-top: var(--space-2); }
 	.cell { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 92px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); border: 2px solid transparent; background: var(--surface); color: inherit; text-align: left; cursor: pointer; }
 	.is-empty { background: none; border: 2px dashed var(--control-border); color: var(--ink-muted); cursor: default; }
 	.is-late { border-color: var(--late); color: var(--late); }
-	.who-line { display: flex; align-items: center; gap: 4px; }
+	.who-line { display: flex; align-items: center; gap: var(--space-1); min-width: 0; max-width: 100%; }
+	.who-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.marks { overflow-wrap: anywhere; }
 	.fresh { animation: appear 150ms ease-out; }
 	@keyframes appear { from { opacity: 0; transform: translateY(-4px); } }

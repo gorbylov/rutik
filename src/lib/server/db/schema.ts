@@ -79,3 +79,17 @@ export const gameScores = pgTable(
 	},
 	(t) => [check('game_scores_best_range', sql`${t.best} between 0 and 9999`)]
 );
+
+export const walkSchedule = pgTable(
+	'walk_schedule',
+	{
+		weekday: smallint('weekday').notNull(),
+		slot: smallint('slot').notNull(),
+		userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' })
+	},
+	(t) => [
+		primaryKey({ columns: [t.weekday, t.slot] }),
+		check('walk_schedule_weekday_range', sql`${t.weekday} between 0 and 6`),
+		check('walk_schedule_slot_range', sql`${t.slot} between 0 and 2`)
+	]
+);

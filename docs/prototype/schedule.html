@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Прототип: графік прогулянок · Рутік</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../design-system/tokens.css" />
+<style>
+/* Прототип-чернетка: лише щоб подивитися й поклацати. У застосунок цей файл не потрапляє. */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: #d9d2c5; color: var(--ink); font-family: var(--font-text); font-size: 16px; line-height: 24px; }
+button, select { font: inherit; color: inherit; }
+p, h1, h2 { margin: 0; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.muted { color: var(--ink-muted); }
+.late { color: var(--late); }
+
+.stage { min-height: 100vh; display: flex; flex-wrap: wrap; gap: 32px; justify-content: center; align-items: flex-start; padding: 24px 16px; }
+.phone { position: relative; width: 390px; height: 800px; max-height: calc(100vh - 48px); background: var(--ground); border-radius: 36px; border: 10px solid var(--cone); overflow: hidden; flex: none; }
+.screen { height: 100%; overflow-y: auto; padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); }
+.panel { width: 320px; background: var(--surface); border-radius: var(--radius-md); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.panel h2 { font-family: var(--font-display); font-size: 17px; line-height: 24px; }
+.panel label { display: flex; flex-direction: column; gap: 4px; }
+.panel select { min-height: 40px; padding: 0 8px; border-radius: 8px; border: 2px solid var(--control-border); background: var(--ground); }
+.panel .slack { background: var(--ground); border-radius: 8px; padding: 8px 12px; }
+.panel hr { border: 0; border-top: 1px solid var(--line); width: 100%; margin: 4px 0; }
+
+/* Копії спільних стилів застосунку */
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap-min); padding: 0 var(--space-6); border-radius: var(--radius-pill); border: 2px solid var(--control-border); background: var(--ground); color: var(--ink); cursor: pointer; text-decoration: none; }
+.btn:active { background: var(--line); }
+.btn-small { padding: 0 var(--space-4); }
+.btn-block { width: 100%; }
+.btn-primary { width: 100%; min-height: var(--tap-primary); border: 0; background: var(--petal); color: var(--on-petal); }
+.link { color: var(--leaf); text-decoration: underline; text-underline-offset: 3px; background: none; border: 0; padding: 0; min-height: var(--tap-min); cursor: pointer; text-align: left; }
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
+.brand { display: flex; align-items: center; gap: var(--space-3); }
+.logo-round { width: 72px; height: 72px; border-radius: 50%; overflow: hidden; flex: none; }
+.logo-round img { display: block; width: 100%; height: 100%; }
+.avatar { width: var(--tap-min); height: var(--tap-min); flex: none; border-radius: 50%; border: 0; padding: 0; background: var(--cone); color: var(--on-cone); cursor: pointer; }
+.hero { background: var(--cone); color: var(--on-cone); border-radius: var(--radius-lg); padding: var(--space-4) var(--space-6); }
+.hero .label, .hero .caption { color: var(--on-cone-muted); }
+.hero .time { margin: var(--space-2) 0; }
+.cells { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); margin-top: var(--space-2); }
+.cell { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 92px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); border: 2px solid transparent; background: var(--surface); text-align: left; }
+.cell.is-empty { background: none; border: 2px dashed var(--control-border); color: var(--ink-muted); }
+.cell.is-late { border-color: var(--late); color: var(--late); }
+.add { margin-top: auto; display: flex; flex-direction: column; gap: var(--space-2); }
+.stepper { display: flex; align-items: center; justify-content: space-between; background: var(--surface); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); }
+.stepper .dots { display: flex; gap: 6px; align-items: center; }
+.stepper .dot { width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--control-border); display: grid; place-items: center; }
+.stepper .n { min-width: 28px; text-align: center; }
+
+/* НОВЕ: чия черга на головній */
+.turn { display: flex; align-items: center; gap: var(--space-3); background: var(--surface); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); }
+.turn.is-mine { background: none; border: 2px solid var(--ink); padding: calc(var(--space-2) - 2px) calc(var(--space-3) - 2px); }
+.turn.is-late { border: 2px solid var(--late); padding: calc(var(--space-2) - 2px) calc(var(--space-3) - 2px); }
+.turn.is-late .who { color: var(--late); }
+.who-badge { width: 40px; height: 40px; flex: none; border-radius: 50%; display: grid; place-items: center; }
+.p0 { background: var(--surface); color: var(--ink); border: 2px solid var(--control-border); }
+.p1 { background: var(--cone); color: var(--on-cone); border: 2px solid var(--cone); }
+.turn .p0 { background: var(--ground); }
+.cell .who-line { display: flex; align-items: center; gap: 4px; }
+.mini { width: 18px; height: 18px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 10px; line-height: 1; font-weight: 600; flex: none; }
+
+/* НОВЕ: сторінка «Графік» */
+.grid { display: grid; grid-template-columns: 44px repeat(7, 1fr); gap: 4px; align-items: center; }
+.grid .day { text-align: center; padding: 4px 0; border-radius: var(--radius-sm); }
+.grid .day.is-today { background: var(--cone); color: var(--on-cone); }
+.grid .slot-name { color: var(--ink-muted); }
+.pick { position: relative; height: 48px; border-radius: var(--radius-sm); cursor: pointer; padding: 0; display: grid; place-items: center; transition: transform 80ms; }
+.pick:active { transform: scale(0.92); }
+.pick.is-next { outline: 3px solid var(--petal); outline-offset: 1px; }
+.legend { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-4); align-items: center; }
+.legend span { display: inline-flex; align-items: center; gap: var(--space-2); }
+.totals { background: var(--surface); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.bar { display: flex; height: 12px; border-radius: 999px; overflow: hidden; border: 2px solid var(--control-border); }
+.bar i { display: block; height: 100%; }
+.bar .b0 { background: var(--surface); }
+.bar .b1 { background: var(--cone); }
+.saved { color: var(--leaf); min-height: 20px; }
+
+/* Шторка меню */
+.backdrop { position: absolute; inset: 0; background: rgb(0 0 0 / 0.45); display: flex; align-items: flex-end; }
+.sheet { width: 100%; background: var(--surface); border-radius: var(--radius-md) var(--radius-md) 0 0; padding: var(--space-6) var(--space-4) var(--space-8); display: flex; flex-direction: column; gap: var(--space-4); }
+.new-tag { font-family: var(--font-text); font-size: 11px; line-height: 16px; font-weight: 600; background: var(--petal); color: var(--on-petal); border-radius: 999px; padding: 0 8px; margin-left: 8px; }
+</style>
+</head>
+<body>
+<div class="stage">
+	<div class="phone">
+		<div class="screen" id="screen"></div>
+		<div class="backdrop" id="menu" hidden>
+			<div class="sheet">
+				<div class="action" id="menu-name"></div>
+				<button class="btn btn-block action" data-go="schedule">Графік<span class="new-tag">нове</span></button>
+				<button class="btn btn-block action" data-close>Історія</button>
+				<button class="btn btn-block action" data-close>Вийти</button>
+				<button class="link body" data-close>Скасувати</button>
+			</div>
+		</div>
+	</div>
+
+	<div class="panel">
+		<h2>Пульт прототипу</h2>
+		<p class="caption muted">Цього в застосунку не буде: тут можна підставити день, людину й стан дня, щоб побачити всі випадки.</p>
+		<label class="label">Хто дивиться
+			<select id="c-me"><option value="1">Юра</option><option value="0">Світлана</option></select>
+		</label>
+		<label class="label">День тижня
+			<select id="c-day"></select>
+		</label>
+		<label class="label">Скільки прогулянок уже було сьогодні
+			<select id="c-done"><option>0</option><option>1</option><option>2</option><option>3</option></select>
+		</label>
+		<label class="label">Наступна прогулянка
+			<select id="c-late"><option value="0">ще не час</option><option value="1">запізнюється</option></select>
+		</label>
+		<hr />
+		<div class="label">Нагадування в Slack виглядатиме так:</div>
+		<div class="slack body" id="slack"></div>
+		<p class="caption muted">Графік на екрані «Графік» живий: зміни одразу видно на головній.</p>
+	</div>
+</div>
+
+<script>
+const PEOPLE = ['Світлана', 'Юра'];
+const DAYS = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'];
+const DAY_FULL = ['понеділок', 'вівторок', 'середа', 'четвер', 'п’ятниця', 'субота', 'неділя'];
+const SLOTS = ['ранок', 'обід', 'вечір'];
+const SLOT_TIME = ['08:00', '13:00', '19:30'];
+const WALKED = ['08:12', '13:05', '19:41'];
+const MARKS = ['💦💦 💩', '💦💦', '💦 💩'];
+// Стартовий графік із таблиці власників: [слот][день], 0 Світлана, 1 Юра.
+const plan = [
+	[0, 1, 1, 1, 0, 0, 0],
+	[0, 0, 0, 0, 0, 0, 1],
+	[1, 0, 0, 0, 1, 0, 1]
+];
+const st = { view: 'home', me: 1, day: 5, done: 1, late: 0, saved: '' };
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+const badge = (p, cls = 'who-badge action') => `<span class="${cls} p${p}" aria-hidden="true">${PEOPLE[p][0]}</span>`;
+
+/** Наступна прогулянка: сьогоднішній слот або завтрашній ранок. */
+function next() {
+	if (st.done < 3) return { day: st.day, slot: st.done, tomorrow: false };
+	return { day: (st.day + 1) % 7, slot: 0, tomorrow: true };
+}
+
+function home() {
+	const n = next();
+	const who = plan[n.slot][n.day];
+	const mine = who === st.me;
+	const late = st.late && !n.tomorrow;
+	const when = n.tomorrow ? 'Завтра, ранок' : `${SLOTS[n.slot][0].toUpperCase()}${SLOTS[n.slot].slice(1)}`;
+	const time = `≈ ${SLOT_TIME[n.slot]}`;
+	const lastSlot = st.done - 1;
+	const cells = [0, 1, 2].map((slot) => {
+		const p = plan[slot][st.day];
+		if (slot < st.done) {
+			return `<div class="cell"><span class="action">${WALKED[slot]}</span><span class="caption muted">${PEOPLE[p]}</span><span>${MARKS[slot]}</span></div>`;
+		}
+		const isLate = late && slot === st.done;
+		return `<div class="cell is-empty${isLate ? ' is-late' : ''}"><span class="action">≈ ${SLOT_TIME[slot]}</span>` +
+			`<span class="caption who-line">${badge(p, 'mini')}${p === st.me ? 'ти' : PEOPLE[p]}</span>` +
+			`<span class="caption">${isLate ? 'вже час' : 'очікуємо'}</span></div>`;
+	}).join('');
+	return `
+	<div class="topbar">
+		<div class="brand"><span class="logo-round"><img src="../../src/lib/assets/rutik-round.webp" alt="" /></span><h1 class="title">Рутік</h1></div>
+		<button class="avatar action" id="open-menu" aria-label="Акаунт">${PEOPLE[st.me][0]}</button>
+	</div>
+	<section class="hero">
+		<div class="label">Остання прогулянка</div>
+		${lastSlot >= 0
+			? `<div class="time">${WALKED[lastSlot]}</div><div class="caption">сьогодні, ${PEOPLE[plan[lastSlot][st.day]]}, ${MARKS[lastSlot]}</div>`
+			: `<div class="time">19:41</div><div class="caption">вчора, Світлана, 💦 💩</div>`}
+	</section>
+	<div class="turn${late ? ' is-late' : mine ? ' is-mine' : ''}" role="status">
+		${badge(who)}
+		<div>
+			<div class="caption muted">${when}, ${late ? 'вже час' : time}</div>
+			<div class="action who">${mine ? 'Твоя черга гуляти' : `Гуляє ${PEOPLE[who]}`}</div>
+		</div>
+	</div>
+	<p class="title${st.late ? ' late' : ''}">Малявка не пісяна<br />${st.late ? '6 год 10 хв' : '2 год 35 хв'}</p>
+	<section>
+		<h2 class="label muted">Сьогодні ${st.done} з 3</h2>
+		<div class="cells">${cells}</div>
+	</section>
+	<div class="add">
+		<div class="stepper"><span class="body">💦 пісь</span><span class="dots"><span class="dot">−</span><span class="n action">2</span><span class="dot">+</span></span></div>
+		<div class="stepper"><span class="body">💩 как</span><span class="dots"><span class="dot">−</span><span class="n action">1</span><span class="dot">+</span></span></div>
+		<button class="btn btn-primary action" id="walked">Рутік вигуляна</button>
+	</div>`;
+}
+
+function schedule() {
+	const n = next();
+	const head = `<span></span>` + DAYS.map((d, i) => `<span class="day label${i === st.day ? ' is-today' : ''}">${d}</span>`).join('');
+	const rows = SLOTS.map((name, slot) =>
+		`<span class="slot-name caption">${name}</span>` + DAYS.map((d, day) => {
+			const p = plan[slot][day];
+			const isNext = n.day === day && n.slot === slot;
+			return `<button class="pick action p${p}${isNext ? ' is-next' : ''}" data-slot="${slot}" data-day="${day}" aria-label="${DAY_FULL[day]}, ${name}: ${PEOPLE[p]}. Змінити">${PEOPLE[p][0]}</button>`;
+		}).join('')
+	).join('');
+	const count = [0, 0];
+	for (const row of plan) for (const p of row) count[p]++;
+	return `
+	<div class="topbar"><h1 class="title">Графік</h1><button class="btn btn-small label" data-go="home">Назад</button></div>
+	<p class="body muted">Хто веде Рут у кожну прогулянку. Торкніться клітинки, щоб передати її іншому. Графік повторюється щотижня.</p>
+	<div class="grid">${head}${rows}</div>
+	<div class="legend label">
+		<span>${badge(0, 'mini')}Світлана</span>
+		<span>${badge(1, 'mini')}Юра</span>
+		<span class="muted">жовта рамка: наступна прогулянка</span>
+	</div>
+	<div class="totals">
+		<div class="label">На тиждень: Світлана ${count[0]}, Юра ${count[1]}</div>
+		<div class="bar" aria-hidden="true"><i class="b0" style="width:${(count[0] / 21) * 100}%"></i><i class="b1" style="width:${(count[1] / 21) * 100}%"></i></div>
+	</div>
+	<p class="saved label" role="status">${esc(st.saved)}</p>`;
+}
+
+function slack() {
+	const n = next();
+	const who = PEOPLE[plan[n.slot][n.day]];
+	$('slack').textContent = n.tomorrow
+		? 'Сьогодні всі три прогулянки зроблено, нагадувань не буде.'
+		: `🐕 Час вигуляти Рутік (${SLOTS[n.slot]}). Сьогодні черга: ${who}.`;
+}
+
+function render() {
+	$('screen').innerHTML = st.view === 'home' ? home() : schedule();
+	$('menu-name').textContent = PEOPLE[st.me];
+	slack();
+}
+
+document.addEventListener('click', (e) => {
+	const t = e.target.closest('button');
+	if (!t) { if (e.target.id === 'menu') $('menu').hidden = true; return; }
+	if (t.id === 'open-menu') { $('menu').hidden = false; return; }
+	if (t.hasAttribute('data-close')) { $('menu').hidden = true; return; }
+	if (t.dataset.go) { st.view = t.dataset.go; st.saved = ''; $('menu').hidden = true; $('screen').scrollTop = 0; return render(); }
+	if (t.dataset.slot) {
+		const slot = +t.dataset.slot, day = +t.dataset.day;
+		plan[slot][day] = 1 - plan[slot][day];
+		st.saved = `Збережено: ${DAY_FULL[day]}, ${SLOTS[slot]}: ${PEOPLE[plan[slot][day]]}`;
+		return render();
+	}
+	if (t.id === 'walked' && st.done < 3) { st.done++; st.late = 0; $('c-done').value = st.done; $('c-late').value = 0; return render(); }
+});
+
+$('c-day').innerHTML = DAY_FULL.map((d, i) => `<option value="${i}">${d}</option>`).join('');
+for (const [id, key] of [['c-me', 'me'], ['c-day', 'day'], ['c-done', 'done'], ['c-late', 'late']]) {
+	$(id).value = st[key];
+	$(id).addEventListener('change', (e) => { st[key] = +e.target.value; render(); });
+}
+render();
+</script>
+</body>
+</html>

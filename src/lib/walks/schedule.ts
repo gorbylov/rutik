@@ -19,12 +19,15 @@ function toInt(v: unknown): number | null {
 	return typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : null;
 }
 
-/** Поля форми → клітинка; null, якщо день не ціле 0–6, слот не ціле 0–2 або людина не ціле ≥ 1. */
+// Межа integer у PostgreSQL: більше число дало б збій вставки (500) замість 400.
+const MAX_USER_ID = 2147483647;
+
+/** Поля форми → клітинка; null, якщо день не ціле 0–6, слот не ціле 0–2 або людина не ціле 1–2147483647. */
 export function parseCell(weekday: unknown, slot: unknown, userId: unknown): ScheduleCell | null {
 	const w = toInt(weekday);
 	const s = toInt(slot);
 	const u = toInt(userId);
-	if (w === null || w > 6 || s === null || s > 2 || u === null || u < 1) return null;
+	if (w === null || w > 6 || s === null || s > 2 || u === null || u < 1 || u > MAX_USER_ID) return null;
 	return { weekday: w, slot: s as Slot, userId: u };
 }
 

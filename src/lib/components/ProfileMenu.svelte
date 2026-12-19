@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Кнопка-аватар і меню профілю: «Історія» та «Вийти».
+	// Кнопка-аватар і меню профілю: «Графік», «Історія» та «Вийти».
 	import type { SessionUser } from '#lib/server/auth/session.ts';
 	import Sheet from './Sheet.svelte';
 
@@ -18,6 +18,7 @@
 
 <Sheet bind:open label="Меню профілю">
 	<div class="action">{user.displayName}</div>
+	<a class="btn btn-block action" href="/schedule" onclick={() => (open = false)}>Графік</a>
 	<a class="btn btn-block action" href="/history" onclick={() => (open = false)}>Історія</a>
 	<form method="POST" action="/logout">
 		<button class="btn btn-block action">Вийти</button>

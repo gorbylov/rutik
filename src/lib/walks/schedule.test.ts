@@ -16,8 +16,10 @@ test('weekdayOf counts from Monday', () => {
 test('parseCell accepts form strings and rejects garbage', () => {
 	expect(parseCell('6', '2', '3')).toEqual({ weekday: 6, slot: 2, userId: 3 });
 	expect(parseCell('0', '0', '1')).toEqual({ weekday: 0, slot: 0, userId: 1 });
+	expect(parseCell('0', '0', '2147483647')).toEqual({ weekday: 0, slot: 0, userId: 2147483647 });
 	for (const bad of [['7', '0', '1'], ['-1', '0', '1'], ['1.5', '0', '1'], ['', '0', '1'], [null, '0', '1'], ['abc', '0', '1'],
-		['0', '3', '1'], ['0', '', '1'], ['0', '0', '0'], ['0', '0', '-2'], ['0', '0', 'x'], ['0', '0', null]]) {
+		['0', '3', '1'], ['0', '', '1'], ['0', '0', '0'], ['0', '0', '-2'], ['0', '0', 'x'], ['0', '0', null],
+		['0', '0', '2147483648'], ['0', '0', '99999999999999999999']]) {
 		expect(parseCell(bad[0], bad[1], bad[2])).toBeNull();
 	}
 });

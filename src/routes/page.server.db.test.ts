@@ -201,3 +201,8 @@ test('editAccident and deleteAccident actions do not notify Slack', async () => 
 	expect(await actions.deleteAccident(event(user, { id }))).toEqual({ ok: true });
 	expect(sendSlack).not.toHaveBeenCalled();
 });
+
+test('load gives the usual pee count for the current time of day', async () => {
+	const data = (await load(event(user))) as Home;
+	expect([5, 2, 3]).toContain(data.defaultPee);
+});

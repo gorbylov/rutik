@@ -4,6 +4,7 @@ import {
 	addDays, atDogDayMinutes, dayStartMin, dogDate, dogDayStart, fmtTime, isQuiet, localParts,
 	minutesIntoDogDay, parseLocalInput, slotOf, toLocalInput
 } from './time';
+import { DEFAULT_PEE_BY_SLOT } from './types';
 
 test('local parts and formatting use the given zone', () => {
 	expect(localParts(new Date('2026-12-11T12:10:00Z'), 'Europe/Kyiv')).toEqual({ y: 2026, m: 12, d: 11, h: 14, min: 10 });
@@ -61,4 +62,12 @@ test('DST fall back', () => {
 	expect(minutesIntoDogDay(k('2026-10-25T08:00'), S)).toBe(480);
 	expect(dogDate(new Date('2026-10-25T00:30:00Z'), S)).toBe('2026-10-25');
 	expect(k('2026-10-25T08:00').toISOString()).toBe('2026-10-25T06:00:00.000Z');
+});
+
+test('the usual pee count follows the slot of the moment', () => {
+	expect(DEFAULT_PEE_BY_SLOT[slotOf(k('2026-12-11T09:00'), S)]).toBe(5);
+	expect(DEFAULT_PEE_BY_SLOT[slotOf(k('2026-12-11T15:00'), S)]).toBe(2);
+	expect(DEFAULT_PEE_BY_SLOT[slotOf(k('2026-12-11T20:30'), S)]).toBe(3);
+	// Нічна прогулянка після опівночі належить вечірньому слоту попереднього «собачого дня».
+	expect(DEFAULT_PEE_BY_SLOT[slotOf(k('2026-12-12T00:30'), S)]).toBe(3);
 });

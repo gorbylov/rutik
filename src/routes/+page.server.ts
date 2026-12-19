@@ -12,7 +12,8 @@ import { dayCells } from '#lib/walks/cells.ts';
 import { nextWalk } from '#lib/walks/forecast.ts';
 import { ago, marksText, slackWalkText } from '#lib/walks/format.ts';
 import { turnOf, weekdayOf, whoOf } from '#lib/walks/schedule.ts';
-import { addDays, dogDate, dogDayStart, fmtTime, toLocalInput } from '#lib/walks/time.ts';
+import { addDays, dogDate, dogDayStart, fmtTime, slotOf, toLocalInput } from '#lib/walks/time.ts';
+import { DEFAULT_PEE_BY_SLOT } from '#lib/walks/types.ts';
 import type { Slot } from '#lib/walks/types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -42,6 +43,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 		lastPeeAt: peeAt?.toISOString() ?? null,
 		nextAt: next.at.toISOString(),
 		turn: turn && { ...turn, time: fmtTime(next.at, s.tz) },
+		// Форма запису відкривається зі звичним числом пісів для поточного часу доби.
+		defaultPee: DEFAULT_PEE_BY_SLOT[slotOf(now, s)],
 		maxLocalInput: toLocalInput(now, s.tz)
 	};
 };

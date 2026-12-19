@@ -16,10 +16,9 @@
 	import type { AccidentView, WalkView } from '#lib/server/walks/view.ts';
 	import { accidentLabel, placeInto, type Place } from '#lib/walks/accidents.ts';
 	import { marks, sinceText } from '#lib/walks/format.ts';
-	import type { Component } from 'svelte';
+	import { untrack, type Component } from 'svelte';
 	import type { PageProps } from './$types';
 
-	const DEFAULT_PEE = 2;
 	const DEFAULT_POO = 1;
 	// «Вдома» зазвичай одна калюжа.
 	const HOME_PEE = 1;
@@ -27,7 +26,9 @@
 
 	let { data }: PageProps = $props();
 
-	let pee = $state(DEFAULT_PEE);
+	// Звичне число пісів залежить від часу доби й приходить із сервера (data.defaultPee).
+	let pee: number = $state(untrack(() => data.defaultPee));
+	let shownDefault: number = untrack(() => data.defaultPee);
 	let poo = $state(DEFAULT_POO);
 	let home = $state(false);
 	let place: Place = $state('floor');
@@ -51,8 +52,16 @@
 	const late = $derived(now > Date.parse(data.nextAt));
 	const sincePee = $derived(data.lastPeeAt ? sinceText(now - Date.parse(data.lastPeeAt)) : null);
 
+	// Сторінка відкрита, а час доби змінився: якщо лічильник ніхто не чіпав, він переходить на нове звичне число.
+	$effect(() => {
+		const next = data.defaultPee;
+		if (next === shownDefault) return;
+		if (!untrack(() => home) && untrack(() => pee) === shownDefault) pee = next;
+		shownDefault = next;
+	});
+
 	function toggleHome(on: boolean) {
-		pee = on ? HOME_PEE : DEFAULT_PEE;
+		pee = on ? HOME_PEE : data.defaultPee;
 		poo = on ? HOME_POO : DEFAULT_POO;
 		place = 'floor';
 	}
@@ -174,7 +183,7 @@
 				if (outcome.reset) {
 					// Після запису перемикач завжди вимикається: наступний запис має бути прогулянкою.
 					home = false;
-					pee = DEFAULT_PEE;
+					pee = data.defaultPee;
 					poo = DEFAULT_POO;
 					place = 'floor';
 					const hadFocus = document.activeElement === recordButton;

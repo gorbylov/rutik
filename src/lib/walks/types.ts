@@ -1,6 +1,8 @@
 /** Слот дня: 0 ранок, 1 день, 2 вечір. */
 export type Slot = 0 | 1 | 2;
 export const SLOT_NAMES = ['morning', 'day', 'evening'] as const;
+/** Звичне число пісів на прогулянці за слотом: з чим відкривається форма запису. */
+export const DEFAULT_PEE_BY_SLOT = [5, 2, 3] as const;
 
 export type Walk = {
 	id: number;

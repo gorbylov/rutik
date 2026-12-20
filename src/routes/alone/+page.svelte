@@ -117,7 +117,7 @@
 			<div class="caption">потрібно 9 з 10 три дні поспіль, 5–10 на день</div>
 		</div>
 		<p class="body quip">{data.hint.kind === 'quip' ? data.hint.text : ''}</p>
-		<div class="card grow">
+		<div class="card grow tight">
 			<div class="label muted">Останні три дні</div>
 			<div class="days3">
 				{#each data.cues.slice(-3) as d (d.date)}
@@ -162,6 +162,10 @@
 	.foot .btn-primary { text-decoration: none; }
 	.plain { list-style: none; margin: 0; padding: 0; }
 	.plain li { padding: 2px 0; }
+	/* Етап 1: картка найвища з усіх, на 360×660 без цих відступів останній рядок підрізався. */
+	.tight { gap: 6px; }
+	.tight .plain li { padding: 0; }
+	.tight .days3 > div { padding: 4px 8px; }
 	.tag { font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: var(--radius-pill); background: var(--line); color: var(--ink-muted); white-space: nowrap; }
 	.streak { display: flex; gap: 6px; }
 	.streak i { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--control-border); display: grid; place-items: center; font-style: normal; font-size: 12px; line-height: 1; color: var(--on-cone); }

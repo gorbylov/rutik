@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Прототип: сам удома · Рутік</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../design-system/tokens.css" />
+<style>
+/* Прототип-чернетка: лише щоб подивитися й поклацати. У застосунок цей файл не потрапляє. */
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: #d9d2c5; color: var(--ink); font-family: var(--font-text); font-size: 16px; line-height: 24px; }
+button, select, textarea { font: inherit; color: inherit; }
+p, h1, h2, h3, ul { margin: 0; }
+ul { padding: 0; list-style: none; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.muted { color: var(--ink-muted); }
+.late { color: var(--late); }
+.leaf { color: var(--leaf); }
+
+.stage { min-height: 100vh; display: flex; flex-wrap: wrap; gap: 32px; justify-content: center; align-items: flex-start; padding: 24px 16px; }
+.phone { position: relative; width: 390px; height: 760px; max-height: calc(100vh - 48px); background: var(--ground); border-radius: 36px; border: 10px solid var(--cone); overflow: hidden; flex: none; }
+.screen { height: 100%; overflow-y: auto; padding: var(--space-3) var(--space-4) var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.grow { flex: 1; min-height: 0; }
+.foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
+.foot .links { justify-content: space-between; }
+.foot .links .link { min-height: 36px; }
+.note .btn { min-height: 40px; padding: 0 var(--space-4); white-space: nowrap; }
+.stats .action { white-space: nowrap; }
+.quip { font-style: italic; }
+.plain li { padding: 2px 0; }
+.kevin { width: 36px; height: 36px; flex: none; margin-right: var(--space-3); border-radius: 50%; object-fit: cover; }
+.avatar { position: relative; }
+.avatar .dot { position: absolute; top: -3px; right: -3px; width: 16px; height: 16px; border-radius: 50%; background: var(--petal); border: 3px solid var(--ground); }
+.avatar.has-new { box-shadow: 0 0 0 3px var(--petal); }
+.sheet .new { position: relative; }
+.new-tag { margin-left: var(--space-2); font-family: var(--font-text); font-size: 12px; line-height: 18px; font-weight: 600; padding: 0 8px; border-radius: 999px; background: var(--petal); color: var(--on-petal); }
+.panel .slack { background: var(--ground); border-radius: 8px; padding: 8px 12px; }
+.toast { background: var(--surface); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
+.stats div { background: var(--surface); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); }
+.panel { width: 320px; background: var(--surface); border-radius: var(--radius-md); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.panel h2 { font-family: var(--font-display); font-size: 17px; line-height: 24px; }
+.panel label { display: flex; flex-direction: column; gap: 4px; }
+.panel select { min-height: 40px; padding: 0 8px; border-radius: 8px; border: 2px solid var(--control-border); background: var(--ground); }
+.panel hr { border: 0; border-top: 1px solid var(--line); width: 100%; margin: 4px 0; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap-min); padding: 0 var(--space-6); border-radius: var(--radius-pill); border: 2px solid var(--control-border); background: var(--ground); color: var(--ink); cursor: pointer; text-decoration: none; }
+.btn:active { background: var(--line); }
+.btn-block { width: 100%; }
+.btn-primary { width: 100%; min-height: var(--tap-primary); border: 0; background: var(--petal); color: var(--on-petal); }
+.btn-primary:active { background: var(--petal-pressed); }
+.link { color: var(--leaf); text-decoration: underline; text-underline-offset: 3px; background: none; border: 0; padding: 0; min-height: var(--tap-min); cursor: pointer; text-align: left; }
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); min-height: var(--tap-min); }
+.avatar { width: var(--tap-min); height: var(--tap-min); flex: none; border-radius: 50%; border: 0; padding: 0; background: var(--cone); color: var(--on-cone); cursor: pointer; }
+.hero { background: var(--cone); color: var(--on-cone); border-radius: var(--radius-lg); padding: var(--space-4) var(--space-6); }
+.hero .label, .hero .caption { color: var(--on-cone-muted); }
+.hero { padding: var(--space-3) var(--space-4); }
+.hero .time { margin: 2px 0; font-size: 38px; line-height: 44px; }
+.card { background: var(--surface); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.note { border: 2px solid var(--control-border); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.note.is-late { border-color: var(--late); }
+.note.is-good { border-color: var(--leaf); }
+.row { display: flex; align-items: center; gap: var(--space-3); }
+.row.spread { justify-content: space-between; }
+.links { display: flex; flex-wrap: wrap; gap: 0 var(--space-6); }
+
+/* Сходинки етапів */
+.steps { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; align-items: end; background: none; border: 0; padding: 0; cursor: pointer; width: 100%; }
+.steps i { display: grid; place-items: center; border-radius: 6px 6px 2px 2px; background: var(--line); font-style: normal; font-size: 13px; font-weight: 600; color: var(--ink-muted); }
+.steps i.done { background: var(--cone); color: var(--on-cone); }
+.steps i.now { background: var(--petal); color: var(--on-petal); }
+
+/* Три поспіль */
+.streak { display: flex; gap: 6px; }
+.streak i { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--control-border); display: grid; place-items: center; font-style: normal; font-size: 12px; line-height: 1; }
+.streak i.on { background: var(--leaf); border-color: var(--leaf); color: var(--surface); }
+
+/* Чек-лист */
+.check { display: flex; gap: var(--space-3); align-items: flex-start; background: none; border: 0; padding: 6px 0; text-align: left; cursor: pointer; width: 100%; min-height: 36px; }
+.check .box { width: 24px; height: 24px; flex: none; border-radius: 6px; border: 2px solid var(--control-border); display: grid; place-items: center; font-size: 15px; line-height: 1; }
+.check.on .box { background: var(--leaf); border-color: var(--leaf); color: var(--surface); }
+.check.auto { cursor: default; }
+.tag { font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 999px; background: var(--line); color: var(--ink-muted); white-space: nowrap; }
+
+/* Графік */
+.chart #box { flex: 1; min-height: 0; }
+.chart svg { display: block; width: 100%; height: 100%; }
+.chart .bar { fill: var(--cone); cursor: pointer; }
+.chart .bar.sel { fill: var(--ray); }
+.chart text { font-family: var(--font-text); font-size: 11px; fill: var(--ink-muted); }
+
+/* Сесія */
+.clock { text-align: center; padding: var(--space-4) 0; }
+.clock .time { font-size: 52px; line-height: 60px; white-space: nowrap; }
+.clock.over .time { color: var(--leaf); }
+.exits { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 999px; background: var(--surface); border: 2px solid transparent; font-size: 14px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.chip.t { border-color: var(--control-border); }
+.chip.f { border-color: var(--late); color: var(--late); }
+.rate { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.rate .btn { padding: 0 var(--space-3); }
+.rate .bad { border-color: var(--late); color: var(--late); }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.seg button { min-height: var(--tap-min); border-radius: var(--radius-sm); border: 2px solid var(--control-border); background: var(--ground); cursor: pointer; }
+.seg button.on { background: var(--cone); border-color: var(--cone); color: var(--on-cone); }
+textarea { width: 100%; min-height: 72px; border-radius: var(--radius-sm); border: 2px solid var(--control-border); background: var(--ground); padding: 8px 12px; resize: vertical; }
+.counter { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.days3 { display: flex; gap: var(--space-2); }
+.days3 div { flex: 1; background: var(--ground); border-radius: var(--radius-sm); padding: 6px 8px; text-align: center; }
+
+/* Журнал */
+.jrow { display: grid; grid-template-columns: 52px 1fr auto; gap: var(--space-3); align-items: center; padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+.state { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-weight: 600; font-size: 14px; border: 2px solid var(--control-border); }
+.state.С { background: var(--leaf); border-color: var(--leaf); color: var(--surface); }
+.state.З { border-color: var(--late); color: var(--late); }
+
+/* Шторка меню */
+.sheet-back { position: absolute; inset: 0; background: rgba(42, 24, 16, 0.4); display: flex; align-items: flex-end; }
+.sheet { width: 100%; background: var(--ground); border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.sheet .new { border-color: var(--ink); }
+</style>
+</head>
+<body>
+<div class="stage">
+	<div class="phone"><div class="screen" id="screen"></div><div id="overlay"></div></div>
+
+	<div class="panel">
+		<h2>Пульт прототипу</h2>
+		<p class="caption muted">Цього в застосунку не буде: тут можна підставити стан тренування, щоб побачити різні випадки.</p>
+		<label class="label">Сценарій
+			<select id="c-scn">
+				<option value="s3mid">Етап 3 · середина (вхідні двері)</option>
+				<option value="s3ready">Етап 3 · три сесії поспіль, можна далі</option>
+				<option value="s3roll">Етап 3 · дві сесії зі зривами</option>
+				<option value="s0">Етап 0 · діагностика</option>
+				<option value="s1">Етап 1 · фундамент</option>
+				<option value="s5">Етап 5 · довгі виходи</option>
+			</select>
+		</label>
+		<label class="label">Швидкість часу в таймері
+			<select id="c-speed"><option value="1">справжня</option><option value="10" selected>×10</option><option value="60">×60</option></select>
+		</label>
+		<label class="label">Висота екрана телефона
+			<select id="c-h"><option value="760">740 px (типовий)</option><option value="680">660 px (малий)</option><option value="840">820 px (великий)</option></select>
+		</label>
+		<label class="label">Хто дивиться
+			<select id="c-me"><option>Юрчик</option><option>Світланка</option></select>
+		</label>
+		<hr />
+		<div class="label">Сповіщення в Slack після сесії:</div>
+		<div class="slack body" id="slack">з'явиться тут, щойно завершите сесію</div>
+		<hr />
+		<p class="caption muted">Спробуйте: «Почати сесію» → «Я за дверима» → оцінка виходу → «Завершити». Підказка наступного виходу рахується за правилами з плану: розминка 50%, після спокійного довший, після довгого короткий, після зриву назад.</p>
+		<button class="btn btn-block label" id="c-home">Показати вхід із головної</button>
+	</div>
+</div>
+
+<script>
+/* ───── Дані плану (з PDF «Собака вдома сам») ───── */
+const STAGES = [
+	{ n: 0, short: 'діагностика', name: 'Діагностика і підготовка', span: '3–7 днів', kind: 'diag',
+	  goal: 'Дізнатися поріг Рутіка і прибрати довгі відлучки.',
+	  todo: ['Налаштувати камеру: старий телефон і застосунок-відеоняня.', 'Зробити 2–3 пробні виходи й записати час до першого гавкоту: це поріг.', 'Скласти план, хто буде з Рутіком, коли треба піти довше за поріг.', 'Перевірити червоні прапорці.'],
+	  checks: [{ t: 'Поріг виміряний щонайменше 2 рази, і результати близькі', auto: (S) => S.measures.length >= 2 && Math.max(...S.measures) / Math.min(...S.measures) <= 1.5 }, { t: 'Є план на кожну відлучку, довшу за поріг, на 2 тижні вперед' }, { t: 'Немає червоних прапорців або ветеринар дав добро' }, { t: 'Камера працює стабільно' }] },
+	{ n: 1, short: 'фундамент', name: 'Фундамент і сигнали відходу', span: '1–2 тижні', kind: 'habit',
+	  goal: 'Знизити загальну тривожність і прибрати тригери відходу: ключі, куртку, взуття.',
+	  todo: ['Прогулянка 30–40 хв з нюханням перед тренуванням і відходами.', 'Щодня 10–15 хв роботи для носа: килимок, конг, розкидані ласощі.', 'Облаштувати місце: лежанка, ношена річ, білий шум.', 'Сигнали відходу 5–10 разів на день без виходу.', 'Приходи й відходи без драми.'],
+	  checks: [{ t: 'Не встає на ключі, куртку, взуття: 9 з 10 повторів, 3 дні поспіль', auto: (S) => S.cues.length >= 3 && S.cues.slice(-3).every((d) => d.n >= 10 && d.ok / d.n >= 0.9) }, { t: 'Спокійно лежить на місці 5 хв, поки ви в іншій частині квартири' }, { t: 'Охоче їсть з конга чи килимка, коли ви поруч' }] },
+	{ n: 2, short: 'внутр. двері', name: 'Зачинені внутрішні двері', span: '≈ 1 тиждень', kind: 'exits', target: 300, range: '5 с → 5 хв', per: '5–10 виходів',
+	  goal: 'Рутік вчиться бути за зачиненими дверима ще до виходу з квартири.',
+	  todo: ['Виходити у ванну чи іншу кімнату й зачиняти двері.', 'За дверима займатися чимось тихим.', 'Етап можна пропустити, якщо Рутік і так спокійна за внутрішніми дверима.'], checks: [] },
+	{ n: 3, short: 'вхідні двері', name: 'Перші виходи за вхідні двері', span: '1–2 тижні', kind: 'exits', target: 120, range: 'секунди → 2 хв', per: '5–10 виходів',
+	  goal: 'Основна робота: короткі виходи за вхідні двері.',
+	  todo: ['Сесія: 5–10 виходів, 15–30 хв, 5–6 днів на тиждень.', 'Виходити звичайним голосом, без прощань; стояти під дверима й дивитися камеру.', 'Повертатися до того, як Рутік почне нервувати; між виходами 1–2 хв.', 'Чергувати довгі й короткі виходи.'],
+	  checks: [{ t: 'Після повернення заспокоюється менш ніж за 1 хв' }] },
+	{ n: 4, short: '2→10 хв', name: 'Від 2 до 10 хвилин', span: '1–2 тижні', kind: 'exits', target: 600, range: '2 → 10 хв', per: '5–10 виходів',
+	  goal: 'Подовжити час і додати реальні звуки відходу.',
+	  todo: ['Додавати по одному справжньому елементу: замок на два оберти, ліфт, кроки сходами.', 'Новий елемент спершу на коротких виходах.', 'Сесії вранці й увечері, у різний час.'],
+	  checks: [{ t: 'Замок і ліфт не викликають реакції на відео' }] },
+	{ n: 5, short: '10→30 хв', name: 'Від 10 до 30 хвилин', span: '2–3 тижні', kind: 'exits', target: 1800, range: '10 → 30 хв', per: '1–3 виходи',
+	  goal: 'Перейти від тренувальних виходів до справжніх коротких справ.',
+	  todo: ['Реальні справи: сміття, кава поруч, магазин біля дому.', 'Сесія тепер 1–3 виходи; короткі розминочні на 1–3 хв лишаються.', 'Дивитися відео перші й останні 5 хв.'],
+	  checks: [{ t: 'У перші 5 хв лягає і відпочиває, а не чекає під дверима' }] },
+	{ n: 6, short: '30 хв→год', name: 'Від 30 хвилин до кількох годин', span: '3–6 тижнів', kind: 'exits', target: 14400, range: '30 хв → 4 год', per: '1–2 виходи',
+	  goal: 'Дійти до вашої звичайної тривалості відходу.',
+	  todo: ['Крок +10–15%, але не більше +15 хв за раз.', 'Перед довгим виходом прогулянка з нюханням і конг.', 'Раз на кілька днів легкий день.'],
+	  checks: [{ t: '2 тижні без зривів' }] },
+	{ n: 7, short: 'підтримка', name: 'Підтримка', span: 'постійно', kind: 'keep',
+	  goal: 'Закріпити результат і швидко реагувати на відкати.',
+	  todo: ['1–2 короткі легкі відлучки на тиждень.', 'Раз на тиждень перевірка на камеру.', 'Після переїзду, хвороби, гучних ночей чи довгих відключень світла: кілька днів на 1–2 етапи назад.'], checks: [] }
+];
+const RES = { c: 'спокійно', t: 'напружено', f: 'зрив' };
+
+/* ───── Сценарії ───── */
+const ses = (d, stage, by, exits, note = '') => ({ d, stage, by, exits: exits.map(([s, r = 'c']) => ({ s, r })), note });
+const SCN = {
+	s3mid: () => ({ stage: 3, threshold: 30, measures: [28, 33], cues: [], manual: {}, sessions: [
+		ses('13.12', 3, 'Світланка', [[5], [10], [5], [15], [10], [20]]), ses('14.12', 3, 'Юрчик', [[10], [20], [10], [25], [15], [28]]),
+		ses('15.12', 3, 'Світланка', [[15], [28], [15], [35], [20]]), ses('17.12', 3, 'Світланка', [[20], [35], [20], [45], [50, 'f'], [35], [20]]),
+		ses('18.12', 3, 'Юрчик', [[20], [40], [20], [45, 't'], [45], [25]]), ses('19.12', 3, 'Світланка', [[25], [45], [25], [55], [30], [65], [30]]) ] }),
+	s3ready: () => ({ stage: 3, threshold: 30, measures: [28, 33], cues: [], manual: {}, sessions: [
+		ses('14.12', 3, 'Юрчик', [[40], [80], [40], [95], [50]]), ses('15.12', 3, 'Світланка', [[50], [95], [50], [110], [55]]),
+		ses('17.12', 3, 'Світланка', [[55], [110], [55], [120], [60]]), ses('18.12', 3, 'Юрчик', [[60], [120], [60], [125], [60]]), ses('19.12', 3, 'Світланка', [[60], [120], [60], [130], [65]]) ] }),
+	s3roll: () => ({ stage: 3, threshold: 30, measures: [28, 33], cues: [], manual: {}, sessions: [
+		ses('14.12', 3, 'Юрчик', [[20], [40], [20], [50], [25]]), ses('15.12', 3, 'Світланка', [[25], [50], [25], [60], [30]]),
+		ses('18.12', 3, 'Юрчик', [[30], [60], [70, 'f'], [60, 'f'], [35], [25]]), ses('19.12', 3, 'Світланка', [[30], [55], [65, 'f'], [50], [30]]) ] }),
+	s0: () => ({ stage: 0, threshold: null, measures: [28], cues: [], manual: {}, sessions: [] }),
+	s1: () => ({ stage: 1, threshold: 30, measures: [28, 33], cues: [{ d: '18.12', ok: 9, n: 10 }, { d: '19.12', ok: 10, n: 10 }, { d: 'сьогодні', ok: 4, n: 5 }], manual: {}, nose: false, sessions: [] }),
+	s5: () => ({ stage: 5, threshold: 30, measures: [28, 33], cues: [], manual: {}, sessions: [
+		ses('15.12', 5, 'Світланка', [[120], [660]]), ses('17.12', 5, 'Юрчик', [[180], [780]]), ses('18.12', 5, 'Світланка', [[120], [900], [180]]), ses('19.12', 5, 'Юрчик', [[180], [1020]]) ] })
+};
+
+let S, V = 'train', live = null, sel = null, speed = 10, me = 'Юрчик', tick = null;
+
+/* ───── Обчислення ───── */
+function fmt(s) {
+	s = Math.round(s);
+	if (s < 60) return `${s} с`;
+	if (s < 3600) return s % 60 ? `${Math.floor(s / 60)} хв ${s % 60} с` : `${s / 60} хв`;
+	const m = Math.round(s / 60); return m % 60 ? `${Math.floor(m / 60)} год ${m % 60} хв` : `${m / 60} год`;
+}
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const snap = (s) => (s < 60 ? Math.max(5, Math.round(s / 5) * 5) : s < 600 ? Math.round(s / 10) * 10 : Math.round(s / 60) * 60);
+const longest = (x) => Math.max(0, ...x.exits.filter((e) => e.r !== 'f').map((e) => e.s));
+const fails = (x) => x.exits.filter((e) => e.r === 'f').length;
+const stateOf = (x) => x.state ?? (fails(x) ? 'З' : x.exits.some((e) => e.r === 't') ? 'Н' : 'С');
+const here = () => S.sessions.filter((x) => x.stage === S.stage);
+const st = () => STAGES[S.stage];
+/** Скільки останніх сесій етапу поспіль дійшли до цілі без стресу. */
+function streak() { let n = 0; for (const x of here().reverse()) { if (longest(x) >= st().target && stateOf(x) === 'С') n++; else break; } return Math.min(n, 3); }
+const rollback = () => { const h = here(); return h.length >= 2 && h.slice(-2).every((x) => fails(x) > 0) && !S.cut; };
+/** Робочий рівень: найдовший вдалий вихід минулої сесії (або частка порогу на старті етапу). */
+function work() { const h = here(); const base = h.length ? longest(h.at(-1)) : (S.threshold ?? 30) * 0.8; return S.cut ? base * 0.6 : base; }
+function checkOn(i) { const c = st().checks[i]; return c.auto ? c.auto(S) : !!S.manual[`${S.stage}.${i}`]; }
+const canAdvance = () => (st().kind === 'exits' ? streak() >= 3 : true) && st().checks.every((_, i) => checkOn(i));
+
+/** Підказка наступного виходу за правилами розділу 2. */
+function plan() {
+	const ex = live.exits, base = work(), target = st().target;
+	if (!ex.length) return { s: snap(base * 0.5), why: 'розминка: половина минулого рекорду' };
+	const last = ex.at(-1), prev = ex.at(-2), oks = ex.filter((e) => e.r !== 'f');
+	if (last.r === 'f') { const ok = oks.at(-1); return { s: ok ? ok.s : snap(last.s * 0.5), why: 'після зриву: рівень останнього вдалого' }; }
+	if (prev && prev.r === 'f') return { s: snap(last.s * 0.6), why: 'ще один легший після зриву' };
+	if (last.r === 't') return { s: last.s, why: 'було напружено: повторюємо без подовження' };
+	const top = Math.max(...oks.map((e) => e.s));
+	if (last.s >= top && last.s >= base && ex.length >= 2) return { s: snap(last.s / 2), why: 'після довгого короткий' };
+	if (ex.some((e) => e.r === 'f')) return { s: top, why: 'після зриву сьогодні без подовження' };
+	if (top < base) return { s: snap(base), why: 'рівень минулого рекорду' };
+	const grown = Math.min(Math.max(top * 1.15, top + 5), top + 900, target);
+	return { s: snap(grown), why: grown >= target ? 'ціль етапу' : 'спокійно, тож на 10–20% довше' };
+}
+
+/* ───── Малювання ───── */
+const $ = (id) => document.getElementById(id);
+const h = (strings, ...v) => strings.reduce((a, s, i) => a + s + (v[i] ?? ''), '');
+/* Аватар: картинка, яку дав власник (кадр «Сам удома»). */
+const KEVIN = `<img class="kevin" src="kevin.png" alt="" />`;
+const pick = (a, seed) => a[Math.abs(seed) % a.length];
+/* Іронічні фрази */
+function quipSafe(s) {
+	if (s < 30) return 'Цього вистачить, щоб зачинити двері. І одразу відчинити.';
+	if (s < 120) return 'Сміття винести вже можна. Бігом і без розмов із сусідами.';
+	if (s < 600) return 'Кава з автомата внизу вже реальна. Латте ще ні.';
+	if (s < 1800) return 'Магазин біля дому, але лише якщо без черги.';
+	return 'Кіно без Рутіка. Короткометражне.';
+}
+const QUIP_OUT = ['Стійте під дверима з незворушним обличчям. Сусіди звикнуть.', 'Так, ви доросла людина, яка ховається від власної собаки.', 'Рутік, імовірно, спить. Ви, імовірно, ні.', 'Якщо хтось спитає, ви чекаєте ліфт.', 'Кевін упорався сам. Рутік теж зможе, але без пасток.'];
+const QUIP_RES = { С: ['Жодного гавкоту. Сусіди не знають, кому дякувати.', 'Спокійна, як удав. Конг заслужено.'], Н: ['Трималася як могла. Ви теж.', 'Нервувала, але мовчки. Це вже дипломатія.'], З: ['Був зрив. Буває: Кевін теж не одразу опанував себе.', 'Рутік нагадала, хто в домі головний. Завтра легше.'] };
+
+function steps() {
+	return h`<button class="steps" data-go="stages" aria-label="Усі етапи">${STAGES.map((x) => `<i class="${x.n < S.stage ? 'done' : x.n === S.stage ? 'now' : ''}" style="height:${16 + x.n * 3}px">${x.n}</i>`).join('')}</button>`;
+}
+function checklist() {
+	const rows = st().checks.map((c, i) => `<button class="check ${checkOn(i) ? 'on' : ''} ${c.auto ? 'auto' : ''}" ${c.auto ? 'disabled' : `data-check="${i}"`}><span class="box">${checkOn(i) ? '✓' : ''}</span><span class="body">${c.t} ${c.auto ? '<span class="tag">рахується само</span>' : ''}</span></button>`).join('');
+	const three = st().kind === 'exits' ? `<div class="check auto ${streak() >= 3 ? 'on' : ''}"><span class="box">${streak() >= 3 ? '✓' : ''}</span><span class="body">${fmt(st().target)} спокійно, 3 сесії поспіль <span class="tag">рахується само</span></span></div>` : '';
+	return three || rows ? `<div class="label muted">Умови переходу на етап ${S.stage + 1}</div>${three}${rows}` : '';
+}
+/** Стовпчики малюються після вставки в сторінку: висота береться з вільного місця на екрані. */
+function drawChart() {
+	const box = $('box'); if (!box) return;
+	if (box.clientHeight < 80) { box.parentElement.querySelector('p')?.remove(); }
+	const xs = here().slice(-10), W = box.clientWidth, H = box.clientHeight, top = Math.max(st().target, ...xs.map(longest)) * 1.15, base = H - 16, y = (v) => base - (v / top) * (base - 16);
+	const slot = (W - 8) / xs.length, bw = Math.min(30, slot - 6);
+	const bars = xs.map((x, i) => { const cx = 4 + i * slot + (slot - bw) / 2, v = longest(x), f = fails(x);
+		return `<rect class="bar ${sel === i ? 'sel' : ''}" data-bar="${i}" x="${cx}" y="${y(v)}" width="${bw}" height="${base - y(v)}" rx="4"><title>${x.d}: ${fmt(v)}</title></rect><text x="${cx + bw / 2}" y="${H - 3}" text-anchor="middle" ${f ? 'style="fill:var(--late);font-weight:600"' : ''}>${f ? '✕' + f : x.d.slice(0, 2)}</text>`; }).join('');
+	box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Найдовший вдалий вихід у кожній сесії етапу; пунктир — ціль етапу">
+		<line x1="0" x2="${W}" y1="${y(st().target)}" y2="${y(st().target)}" stroke="var(--leaf)" stroke-width="2" stroke-dasharray="5 4" /><text x="${W}" y="${y(st().target) - 4}" text-anchor="end" style="fill:var(--leaf);font-weight:600">ціль ${fmt(st().target)}</text>
+		<line x1="0" x2="${W}" y1="${base}" y2="${base}" stroke="var(--line)" />${bars}</svg>`;
+}
+function chartCard() {
+	const xs = here().slice(-10);
+	if (!xs.length) return `<div class="card grow"><div class="label muted">Динаміка</div><p class="body muted">Тут з'являться стовпчики після першої сесії. Поки що графік такий самий порожній, як квартира, коли ви за дверима.</p></div>`;
+	const p = sel != null && xs[sel] ? xs[sel] : xs.at(-1);
+	return h`<div class="card chart grow"><div class="row spread"><span class="label muted">Найдовший вдалий вихід за сесію</span><span class="caption muted">✕ зриви</span></div><div id="box"></div>
+		<p class="caption muted">${p.d} · ${fmt(longest(p))} · виходів ${p.exits.length}, зривів ${fails(p)} · ${p.by}</p></div>`;
+}
+/** Один рядок під карткою: попередження, перехід або фраза. */
+function slot() {
+	const hs = here();
+	if (rollback()) return h`<div class="note is-late"><div class="label late">Два зриви поспіль. Рутік натякає: поспішили.</div>
+		<div class="row"><button class="btn label" data-act="cut">Мінус 40% часу</button><button class="btn label" data-act="back">Етап назад</button></div></div>`;
+	if (canAdvance()) return h`<div class="note is-good"><div class="label leaf">Три з трьох, усі умови виконано. Хтось заслужив конг.</div><button class="btn btn-block action" data-act="advance">Перейти на етап ${S.stage + 1}</button></div>`;
+	if (streak() >= 3) return `<p class="body quip">Три з трьох! Лишилося відмітити умови в <button class="link" data-go="stages">«Етапах»</button>.</p>`;
+	if (S.cut) return `<p class="body quip">Робочий час зменшено на 40%. Крок назад, щоб потім два вперед.</p>`;
+	return `<p class="body quip">${quipSafe(hs.length ? longest(hs.at(-1)) : S.threshold ?? 0)}</p>`;
+}
+const foot = (btn, cap = '') => h`<div class="foot">${btn}${cap ? `<p class="caption muted" style="text-align:center">${cap}</p>` : ''}
+	<div class="links"><button class="link label" data-go="journal">Сесії</button><button class="link label" data-go="stages">Етапи й умови</button><button class="link label" data-go="rules">Правила</button></div></div>`;
+
+function viewTrain() {
+	const x = st(), hs = here(), last = hs.at(-1);
+	let body = '';
+	if (x.kind === 'exits') {
+		body = h`<div class="hero"><div class="row spread"><span class="label">${last ? `Остання сесія · ${last.d}` : `Етап ${x.n}: ще без сесій`}</span><span class="streak" aria-label="Спокійних сесій на цілі поспіль: ${streak()} з 3">${[0, 1, 2].map((i) => `<i class="${i < streak() ? 'on' : ''}">${i < streak() ? '✓' : ''}</i>`).join('')}</span></div>
+				<div class="time">${last ? fmt(longest(last)) : '—'}</div>
+				<div class="caption">${last ? `${last.by} · виходів ${last.exits.length} · ${fails(last) ? 'зривів ' + fails(last) : 'без зривів'} · ` : ''}ціль ${fmt(x.target)}</div></div>
+			${slot()}${chartCard()}
+			${foot('<button class="btn-primary btn action" data-act="start">Почати сесію</button>')}`;
+	} else if (x.kind === 'diag') {
+		body = h`<div class="hero"><div class="label">Етап 0 · діагностика · поріг</div><div class="time">${S.measures.length ? fmt(Math.min(...S.measures)) : '—'}</div><div class="caption">${S.measures.length ? 'виміри: ' + S.measures.map(fmt).join(', ') : 'ще не виміряно'} · треба 2 близькі</div></div>
+			<p class="body quip">Поки що незрозуміло, скільки Рутік витримує сама. І хто тут кого тренує.</p>
+			<div class="card grow"><div class="label muted">Як міряти поріг</div><ul class="body plain"><li>• Вийдіть як завжди й дивіться камеру.</li><li>• Щойно гавкіт чи скавчання, повертайтеся.</li><li>• Не тримайте Рутіка в паніці заради тесту.</li></ul></div>
+			${foot('<button class="btn-primary btn action" data-act="measure">Пробний вихід</button>')}`;
+	} else if (x.kind === 'habit') {
+		const t = S.cues.at(-1);
+		body = h`<div class="hero"><div class="row spread"><span class="label">Етап 1 · сигнали без виходу</span><span class="label">сьогодні</span></div><div class="time">${t.ok} з ${t.n}</div><div class="caption">потрібно 9 з 10 три дні поспіль, 5–10 на день</div></div>
+			<p class="body quip">Взяли ключі й нікуди не пішли. Рутік вважає вас дивними, і це частина плану.</p>
+			<div class="card grow"><div class="label muted">Останні три дні</div><div class="days3">${S.cues.slice(-3).map((d) => `<div><div class="caption muted">${d.d}</div><div class="body-strong ${d.n >= 10 && d.ok / d.n >= 0.9 ? 'leaf' : ''}">${d.ok} з ${d.n}</div></div>`).join('')}</div>
+				<div class="label muted">Щодня</div><ul class="body plain"><li>• Прогулянка з нюханням <span class="tag">сьогодні о 08:10</span></li><li>• 10–15 хв роботи для носа</li><li>• Приходи й відходи без драми</li></ul></div>
+			${foot('<div class="counter"><button class="btn label" data-cue="1">Лежить спокійно</button><button class="btn label" data-cue="0">Встала за мною</button></div>')}`;
+	} else body = h`<div class="hero"><div class="label">Етап 7 · підтримка</div><div class="time">Вдома сама</div><div class="caption">і ніхто не постраждав</div></div><ul class="body plain grow">${x.todo.map((t) => `<li>• ${t}</li>`).join('')}</ul>${foot('')}`;
+	return h`<div class="topbar"><button class="link label" data-go="home">← Головна</button><span class="action">Сам удома</span></div>${steps()}${body}`;
+}
+
+function viewSession() {
+	const diag = live.kind === 'diag', n = live.exits.length;
+	const chips = live.exits.map((e) => `<span class="chip ${e.r}">${fmt(e.s)}${e.r === 'f' ? ' ✕ зрив' : e.r === 't' ? ' · напружено' : ''}</span>`).join('');
+	let main;
+	if (live.phase === 'out') main = h`<div class="clock grow" id="clock"><div class="label muted">${diag ? 'Рутік сама вже' : `План: ${fmt(live.goal)}`}</div><div class="time" id="t">0:00</div><div class="caption muted" id="hint">${diag ? 'поверніться, щойно почнеться гавкіт' : live.why}</div>
+			<p class="body quip muted" style="margin-top:16px">${pick(QUIP_OUT, n + (diag ? 2 : 0))}</p></div>
+		<div class="foot">${diag ? '<button class="btn-primary btn action" data-res="f">Почала гавкати, повертаюся</button>' : `<button class="btn-primary btn action" data-res="c">Повернулися: спокійна</button><div class="rate"><button class="btn label" data-res="t">Напружена, без гавкоту</button><button class="btn label bad" data-res="f">Зрив: гавкіт, скавчання</button></div>`}
+		<p class="caption muted" style="text-align:center">Таймер іде, навіть якщо згорнути застосунок і відкрити камеру.</p></div>`;
+	else {
+		const p = plan(), lastBad = n && live.exits.at(-1).r === 'f';
+		main = h`${n ? `<div><div class="label muted" style="margin-bottom:6px">Виходи сьогодні</div><div class="exits">${chips}</div></div>` : `<div><div class="label muted">Перед початком</div><ul class="body plain"><li>• Прогулянка з нюханням була <span class="tag">08:10</span></li><li>• Рутік на місці, вдома спокійно хвилин 10</li><li>• Камера й білий шум увімкнені</li></ul></div>`}
+			<div class="clock grow"><div class="label muted">${n ? `Наступний вихід · № ${n + 1}` : 'Перший вихід'}</div><div class="time">${fmt(p.s)}</div><div class="caption muted">${p.why}</div>
+				${n ? `<p class="caption muted" id="rest" style="margin-top:12px">пауза 0:00 · дайте 1–2 хв, поки розслабиться</p>` : '<p class="body quip muted" style="margin-top:16px">Без прощань. Ви просто йдете нікуди.</p>'}
+				${lastBad ? '<p class="caption late" style="margin-top:8px">Останній вихід був зі зривом: закінчіть сесію легким і вдалим.</p>' : ''}</div>
+			<div class="foot"><button class="btn-primary btn action" data-act="out">Я за дверима</button>${n ? `<button class="btn btn-block action" data-act="finish">Завершити сесію</button>` : ''}</div>`;
+	}
+	return h`<div class="topbar"><button class="link label" data-act="cancel">Скасувати</button><span class="action">${diag ? 'Пробний вихід' : `Сесія · етап ${S.stage}`}</span></div>${main}`;
+}
+/** Підсумок сесії: лише результати, нічого вводити не треба. Сесія вже записана. */
+function viewSummary() {
+	const x = here().at(-1), stt = stateOf(x), word = { С: 'спокій', Н: 'напруга', З: 'зрив' }[stt], n = streak();
+	const eff = stt === 'С' && longest(x) >= st().target ? `Сесія в залік: ${n} з 3 поспіль на цілі.` : stt === 'С' ? `До цілі етапу ще ${fmt(st().target - longest(x))}.` : stt === 'Н' ? 'У залік «3 поспіль» не йде: була напруга.' : rollback() ? 'Друга сесія зі зривом поспіль: на головному екрані чекає порада.' : 'Лічильник «3 поспіль» почнеться заново.';
+	return h`<div class="topbar"><span class="action">Сесію записано</span><span class="state ${stt}">${stt}</span></div>
+		<div class="hero"><div class="label">Найдовший вдалий вихід</div><div class="time">${fmt(longest(x))}</div><div class="caption">ціль етапу ${fmt(st().target)}</div></div>
+		<div class="stats"><div><div class="caption muted">виходів</div><div class="action">${x.exits.length}</div></div><div><div class="caption muted">зривів</div><div class="action ${fails(x) ? 'late' : ''}">${fails(x)}</div></div><div><div class="caption muted">сесія</div><div class="action">${word}</div></div></div>
+		<div class="exits">${x.exits.map((e) => `<span class="chip ${e.r}">${fmt(e.s)}${e.r === 'f' ? ' ✕' : e.r === 't' ? ' · напр.' : ''}</span>`).join('')}</div>
+		<p class="body">${eff}</p><p class="body quip">${pick(QUIP_RES[stt], x.exits.length)}</p>
+		<div class="toast caption muted">🔔 Сповіщення про сесію пішло в Slack: ${me === 'Юрчик' ? 'Світланка' : 'Юрчик'} теж у курсі.</div>
+		<div class="foot"><button class="btn-primary btn action" data-go="train">Готово</button></div>`;
+}
+/** Сповіщення в Slack після сесії: бачать обоє. */
+function slackText() {
+	const x = here().at(-1), stt = stateOf(x), n = streak();
+	const tail = stt === 'С' && longest(x) >= st().target ? `${n} з 3 поспіль на цілі` : stt === 'С' ? `до цілі ще ${fmt(st().target - longest(x))}` : stt === 'Н' ? 'була напруга, у залік не йде' : 'лічильник «3 поспіль» з нуля';
+	return `🏠 Сам удома · ${x.by} · етап ${x.stage} · найдовший вихід ${fmt(longest(x))} · виходів ${x.exits.length}, ${fails(x) ? 'зривів ' + fails(x) : 'без зривів'} · ${tail}. ${pick(QUIP_RES[stt], x.exits.length)}`;
+}
+function viewJournal() {
+	const rows = [...S.sessions].reverse().map((x) => `<div class="jrow"><div><div class="body-strong">${x.d}</div><div class="caption muted">етап ${x.stage}</div></div><div><div class="body-strong">${fmt(longest(x))}</div><div class="caption muted">виходів ${x.exits.length}, невдалих ${fails(x)} · ${x.by}</div></div><div class="state ${stateOf(x)}">${stateOf(x)}</div></div>`).join('');
+	return h`<div class="topbar"><button class="link label" data-go="train">← Назад</button><span class="action">Сесії</span></div>
+		<p class="caption muted">С: спокійна · Н: напружена, без гавкоту · З: зрив</p><div>${rows || '<p class="body muted">Ще немає сесій. Рутік не проти.</p>'}</div>`;
+}
+function viewStages() {
+	return h`<div class="topbar"><button class="link label" data-go="train">← Назад</button><span class="action">Етапи</span></div>
+		<p class="caption muted">Етап можна змінити вручну в будь-який бік: розгорніть потрібний і натисніть кнопку. Сесії при цьому нікуди не зникають.</p>
+		${STAGES.map((x) => `<details class="card" ${x.n === S.stage ? 'open' : ''}><summary class="row spread" style="cursor:pointer"><span class="body-strong">${x.n} · ${x.name}</span><span class="tag">${x.n < S.stage ? 'пройдено' : x.n === S.stage ? 'зараз' : x.span}</span></summary>
+			<p class="body">${x.goal}</p><ul class="caption muted">${x.todo.map((t) => `<li>• ${t}</li>`).join('')}</ul>${x.n === S.stage ? checklist() + (canAdvance() && S.stage < 7 ? `<button class="btn btn-block action" data-act="advance">Перейти на етап ${S.stage + 1}</button>` : '') : `<button class="btn btn-block label" data-stage="${x.n}">${x.n < S.stage ? 'Повернутися' : 'Перейти'} на етап ${x.n}</button>`}</details>`).join('')}`;
+}
+function viewRules() {
+	const li = (a) => `<ul class="body">${a.map((t) => `<li>• ${t}</li>`).join('')}</ul>`;
+	return h`<div class="topbar"><button class="link label" data-go="train">← Назад</button><span class="action">Правила</span></div>
+		<div class="card"><div class="label leaf">Спокійна: можна далі</div>${li(['Лягає, відпочиває, спить', 'Нюхає, п\'є, тиняється без поспіху', 'Гризе іграшку, їсть з конга', 'Один короткий звук і одразу затихла'])}</div>
+		<div class="card"><div class="label late">Стрес: вихід невдалий</div>${li(['Гавкіт або скавчання довше 2 с', 'Ходить колами, сидить під дверима понад 30 с', 'Дряпає двері, гризе речі біля виходу', 'Слина, важке дихання, тремтіння'])}</div>
+		<div class="card"><div class="label muted">Не робіть</div>${li(['Не карайте за гавкіт чи погризені речі', 'Жодних нашийників проти гавкання', 'Не «хай погавкає і звикне»', 'Не закривайте в клітці, якщо вона її не любить', 'Заспокійливі лише через ветеринара'])}</div>
+		<div class="note is-late"><div class="label late">Червоні прапорці: до ветеринара або поведінківця</div>${li(['Ранить себе: кігті, кров на лапах чи яснах', 'Гризе двері, раму, підвіконня', 'Ходить у туалет удома лише коли сама', 'Не витримує навіть кількох секунд', 'Немає прогресу 2–3 тижні'])}</div>`;
+}
+function viewHome() {
+	return h`<div class="topbar"><span class="title">Рутік</span><button class="avatar action ${S.seen ? '' : 'has-new'}" data-act="menu" aria-label="Меню${S.seen ? '' : ', є нове'}">${me[0]}${S.seen ? '' : '<span class="dot"></span>'}</button></div>
+		<div class="hero"><div class="label">Остання прогулянка</div><div class="time">08:10</div><div class="caption">тут звична головна, без змін</div></div>
+		<p class="body muted">Вхід у тренування: кружечок профілю → «Сам удома». Поки розділ ніхто не відкривав, кружечок має жовту позначку, а пункт меню — мітку «нове».</p>`;
+}
+function render() {
+	clearInterval(tick);
+	$('screen').innerHTML = V === 'home' ? viewHome() : V === 'session' ? viewSession() : V === 'summary' ? viewSummary() : V === 'journal' ? viewJournal() : V === 'stages' ? viewStages() : V === 'rules' ? viewRules() : viewTrain();
+	drawChart();
+	if (V === 'session') tick = setInterval(ticker, 200), ticker();
+}
+const elapsed = (t0) => ((Date.now() - t0) / 1000) * speed;
+function ticker() {
+	if (live.phase === 'out') { const e = elapsed(live.t0); $('t').textContent = clock(e); if (live.kind !== 'diag' && e >= live.goal) { $('clock').classList.add('over'); $('hint').textContent = 'час вийшов: заходьте так, ніби нічого не сталося'; } }
+	else if ($('rest')) $('rest').textContent = `пауза ${clock(elapsed(live.rest))} · дайте 1–2 хв, поки розслабиться`;
+}
+
+/* ───── Дії ───── */
+document.addEventListener('click', (ev) => {
+	const b = ev.target.closest('[data-go],[data-act],[data-res],[data-check],[data-bar],[data-cue],[data-stage]'); if (!b) return;
+	const d = b.dataset;
+	if (d.go) { if (d.go === 'train' && V === 'home') S.seen = true; V = d.go; }
+	else if (d.check) S.manual[`${S.stage}.${d.check}`] = !S.manual[`${S.stage}.${d.check}`];
+	else if (d.bar) sel = +d.bar;
+	else if (d.stage) { S.stage = +d.stage; S.cut = false; sel = null; V = 'train'; }
+	else if (d.cue) { const t = S.cues.at(-1); t.n++; t.ok += +d.cue; }
+	else if (d.res) {
+		const s = Math.max(1, Math.round(elapsed(live.t0)));
+		if (live.kind === 'diag') { S.measures.push(s); S.threshold = Math.min(...S.measures); live = null; V = 'train'; }
+		else { live.exits.push({ s, r: d.res }); live.phase = 'rest'; live.rest = Date.now(); }
+	} else switch (d.act) {
+		case 'start': live = { kind: 'exits', phase: 'rest', exits: [], stage: S.stage, by: me }; V = 'session'; break;
+		case 'measure': live = { kind: 'diag', phase: 'out', t0: Date.now(), exits: [] }; V = 'session'; break;
+		case 'out': { const p = plan(); live.goal = p.s; live.why = p.why; live.phase = 'out'; live.t0 = Date.now(); break; }
+		case 'finish': S.sessions.push({ d: 'сьогодні', stage: S.stage, by: me, exits: live.exits }); S.cut = false; live = null; sel = null; V = 'summary'; $('slack').textContent = slackText(); break;
+		case 'cancel': live = null; V = 'train'; break;
+		case 'advance': S.stage = Math.min(7, S.stage + 1); sel = null; break;
+		case 'back': S.stage = Math.max(0, S.stage - 1); sel = null; break;
+		case 'cut': S.cut = true; break;
+		case 'menu': $('overlay').innerHTML = `<div class="sheet-back" data-act="close"><div class="sheet"><button class="btn btn-block action">Графік</button><button class="btn btn-block action new" data-go="train">${KEVIN}Сам удома${S.seen ? '' : '<span class="new-tag">нове</span>'}</button><button class="btn btn-block action">Історія</button><button class="btn btn-block action">Вийти</button></div></div>`; return;
+	}
+	$('overlay').innerHTML = '';
+	render();
+});
+function load() { S = SCN[$('c-scn').value](); V = 'train'; live = null; sel = null; $('overlay').innerHTML = ''; $('slack').textContent = 'з\'явиться тут, щойно завершите сесію'; render(); }
+$('c-scn').onchange = load;
+$('c-speed').onchange = (e) => (speed = +e.target.value);
+$('c-h').onchange = (e) => { document.querySelector('.phone').style.height = e.target.value + 'px'; render(); };
+$('c-me').onchange = (e) => { me = e.target.value; render(); };
+$('c-home').onclick = () => { V = 'home'; render(); };
+load();
+</script>
+</body>
+</html>

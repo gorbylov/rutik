@@ -1,4 +1,4 @@
-import { fail } from '@sveltejs/kit';
+import { fail, redirect } from '@sveltejs/kit';
 import { config } from '#lib/server/config.ts';
 import { sendSlack } from '#lib/server/slack.ts';
 import { overview, parseStage, partnerOf, pastOf, viewOf } from '#lib/server/training/overview.ts';
@@ -16,6 +16,8 @@ const bad = () => fail(400, { message: 'Невірні дані сесії.' });
 
 export const load: PageServerLoad = async ({ locals }) => {
 	const o = await overview(locals.user!.id, new Date());
+	// Етап 1 — сигнали, а не виходи.
+	if (o.stage === 1) redirect(303, '/alone');
 	return { stage: o.stage, target: o.target, base: o.base, probe: o.stage === 0, lastWalkToday: o.lastWalkToday, partner: o.partner };
 };
 

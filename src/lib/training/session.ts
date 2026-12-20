@@ -23,6 +23,8 @@ export function stateOf(exits: Exit[]): SessionState {
 /** Наступний вихід за таблицею з восьми правил специфікації. target === null (пробний) → { s: 0, why: '' }. */
 export function nextExit(base: number, target: number | null, exits: Exit[]): { s: number; why: string } {
 	if (target === null) return { s: 0, why: '' };
+	// Рівень минулого рекорду не вищий за ціль етапу.
+	base = Math.min(base, target);
 	if (!exits.length) return { s: snapDuration(base * 0.5), why: 'розминка: половина минулого рекорду' };
 	const last = exits[exits.length - 1];
 	const prev = exits[exits.length - 2];

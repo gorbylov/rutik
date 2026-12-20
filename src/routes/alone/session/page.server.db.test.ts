@@ -64,3 +64,8 @@ test.each([
 test('load gives the snapshot for the live session', async () => {
 	expect(await load(event(user))).toMatchObject({ stage: 0, target: null, base: 10, probe: true, partner: 'Світланка' });
 });
+
+test('load on stage 1 redirects to /alone', async () => {
+	await setStage(1, new Date(Date.now() - 86_400_000));
+	await expect(load(event(user))).rejects.toMatchObject({ status: 303, location: '/alone' });
+});

@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Кнопка-аватар і меню профілю: «Графік», «Історія» та «Вийти».
+	// Кнопка-аватар і меню профілю: «Графік», «Сам удома», «Історія» та «Вийти».
 	import type { SessionUser } from '#lib/server/auth/session.ts';
 	import Sheet from './Sheet.svelte';
 

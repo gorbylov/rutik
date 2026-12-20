@@ -7,6 +7,7 @@ button, input { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 
 .column { max-width: 480px; min-height: 100dvh; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-8); display: flex; flex-direction: column; gap: var(--space-6); }
+.column:has(> .alone) { height: 100dvh; padding-top: var(--space-3); padding-bottom: var(--space-4); }
 .center { margin: auto 0; display: flex; flex-direction: column; gap: var(--space-6); }
 .muted { color: var(--ink-muted); }
 .late { color: var(--late); }

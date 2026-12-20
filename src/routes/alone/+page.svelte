@@ -142,8 +142,8 @@
 </div>
 
 <style>
-	/* Колонка на всю висоту; свої відступи .column зменшені, щоб усе вміщалось у 660 px. */
-	.alone { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); margin: calc(-1 * var(--space-3)) 0 calc(-1 * var(--space-4)); }
+	/* Висота колонки задана в app.css (.column:has(> .alone)), тож .grow справді стискається. */
+	.alone { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); }
 	.topbar { min-height: var(--tap-min); flex: none; }
 	.hero { flex: none; background: var(--cone); color: var(--on-cone); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4); }
 	.hero .label, .hero .caption { color: var(--on-cone-muted); }

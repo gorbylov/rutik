@@ -64,7 +64,7 @@
 
 <style>
 	h1 { margin: 0; }
-	.jrow { display: grid; grid-template-columns: 52px 1fr auto; gap: var(--space-3); align-items: center; padding: var(--space-2) 0; cursor: pointer; list-style: none; }
+	.jrow { display: grid; grid-template-columns: max-content 1fr auto; gap: var(--space-3); align-items: center; padding: var(--space-2) 0; cursor: pointer; list-style: none; }
 	.jrow::-webkit-details-marker { display: none; }
 	.item { border-bottom: 1px solid var(--line); }
 	.detail { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-2) 0 var(--space-3); }

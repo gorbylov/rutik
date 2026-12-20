@@ -38,3 +38,8 @@ test('parseExits accepts a valid list', () => { expect(parseExits('[{"s":35,"r":
 test.each(['', 'x', '{}', '[]', '[{"s":0,"r":"calm"}]', '[{"s":43201,"r":"calm"}]', '[{"s":1.5,"r":"calm"}]', '[{"s":5,"r":"ok"}]', '[{"s":5}]', '[5]', JSON.stringify(Array(41).fill({ s: 5, r: 'calm' })), null, 7])('parseExits rejects %s', (raw) => {
 	expect(parseExits(raw)).toBeNull();
 });
+
+test('base level is capped by the stage target', () => {
+	expect(nextExit(300, 120, []).s).toBe(60);
+	expect(nextExit(300, 120, [c(60)])).toEqual({ s: 120, why: 'рівень минулого рекорду' });
+});

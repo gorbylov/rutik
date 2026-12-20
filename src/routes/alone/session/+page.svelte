@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
-	import { LIVE_KEY, cancelExit, comeBack, goOut, outSec, parseLive, startLive, type Live } from '#lib/training/live.ts';
+	import { LIVE_KEY, cancelExit, comeBack, expireExit, goOut, isStale, outSec, parseLive, startLive, type Live } from '#lib/training/live.ts';
 	import { fmtClock, fmtDuration } from '#lib/training/format.ts';
 	import { nextExit } from '#lib/training/session.ts';
 	import { quipOut } from '#lib/training/texts.ts';
@@ -47,7 +47,9 @@
 		} catch {
 			// Сховище недоступне: починаємо з нуля.
 		}
-		// Збережена сесія продовжується на тому етапі, на якому почалась.
+		// Збережена сесія без виходів застаріває; довгий вихід скасовується.
+		if (stored && isStale(stored, data)) stored = null;
+		if (stored) stored = expireExit(stored, Date.now());
 		let l = stored ?? startLive({ clientId: crypto.randomUUID(), stage: data.stage, probe: data.probe, base: data.base, target: data.target, now: Date.now() });
 		if (l.probe && !l.out && !l.exits.length) l = goOut(l, Date.now());
 		persist(l);
@@ -214,7 +216,9 @@
 				saveFailed = false;
 				return async ({ result }) => {
 					try {
-						if (result.type === 'success' && result.data) {
+						if (result.type === 'redirect') {
+							await goto(result.location);
+						} else if (result.type === 'success' && result.data) {
 							const d = result.data as { probe: boolean; summary?: Summary };
 							clearStored();
 							if (d.probe || !d.summary) await goto('/alone');
@@ -238,8 +242,8 @@
 </div>
 
 <style>
-	/* Колонка на всю висоту; свої відступи .column зменшені, щоб усе вміщалось у 660 px. */
-	.alone { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); margin: calc(-1 * var(--space-3)) 0 calc(-1 * var(--space-4)); }
+	/* Висота колонки задана в app.css (.column:has(> .alone)), тож .grow справді стискається. */
+	.alone { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-3); }
 	.topbar { min-height: var(--tap-min); flex: none; }
 	.hidden { display: none; }
 	.grow { flex: 1; min-height: 0; }

@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
-import { check, date, index, integer, pgTable, primaryKey, serial, smallint, text, timestamp } from 'drizzle-orm/pg-core';
+import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, serial, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import type { Exit } from '../../training/types';
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -92,4 +93,57 @@ export const walkSchedule = pgTable(
 		check('walk_schedule_weekday_range', sql`${t.weekday} between 0 and 6`),
 		check('walk_schedule_slot_range', sql`${t.slot} between 0 and 2`)
 	]
+);
+
+/** Стан тренування «Сам удома»: один рядок (id = 1). */
+export const trainingState = pgTable(
+	'training_state',
+	{
+		id: smallint('id').primaryKey(),
+		stage: smallint('stage').notNull(),
+		goalSec: integer('goal_sec').notNull(),
+		cut: boolean('cut').notNull(),
+		stageSince: ts('stage_since').notNull()
+	},
+	(t) => [
+		check('training_state_singleton', sql`${t.id} = 1`),
+		check('training_state_stage_range', sql`${t.stage} between 0 and 7`),
+		check('training_state_goal_range', sql`${t.goalSec} between 3600 and 28800`)
+	]
+);
+
+export const trainingSessions = pgTable(
+	'training_sessions',
+	{
+		id: serial('id').primaryKey(),
+		clientId: uuid('client_id').notNull().unique(),
+		stage: smallint('stage').notNull(),
+		userId: integer('user_id').notNull().references(() => users.id),
+		startedAt: ts('started_at').notNull(),
+		endedAt: ts('ended_at').notNull(),
+		exits: jsonb('exits').$type<Exit[]>().notNull()
+	},
+	(t) => [
+		index('training_sessions_started_at_idx').on(t.startedAt),
+		check('training_sessions_stage_range', sql`${t.stage} between 0 and 7`)
+	]
+);
+
+export const trainingChecks = pgTable(
+	'training_checks',
+	{
+		stage: smallint('stage').notNull(),
+		item: smallint('item').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.stage, t.item] })]
+);
+
+export const trainingCues = pgTable(
+	'training_cues',
+	{
+		localDate: date('local_date', { mode: 'string' }).primaryKey(),
+		ok: integer('ok').notNull(),
+		total: integer('total').notNull()
+	},
+	(t) => [check('training_cues_ok_le_total', sql`${t.ok} <= ${t.total}`)]
 );

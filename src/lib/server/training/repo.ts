@@ -9,7 +9,7 @@ export type SessionRow = { id: number; stage: number; userId: number; userName: 
 
 /** Створює єдиний рядок стану, якщо його ще немає. */
 async function ensureState(now: Date): Promise<void> {
-	await db.insert(trainingState).values({ id: 1, stage: 0, goalSec: 14400, cut: false, stageSince: now }).onConflictDoNothing();
+	await db.insert(trainingState).values({ id: 1, stageSince: now }).onConflictDoNothing();
 }
 
 /** Стан тренування; першого разу створює рядок (етап 0, ціль 14400, stage_since = now). */

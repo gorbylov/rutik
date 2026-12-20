@@ -1,5 +1,5 @@
 {
-  "id": "84b9c4ca-ffe5-42e5-a762-c1a174cec316",
+  "id": "dac20e21-4419-40ea-a28e-4ee18753b931",
   "prevId": "50db579e-300c-447a-882d-4e304d7c6440",
   "version": "7",
   "dialect": "postgresql",
@@ -433,19 +433,22 @@
           "name": "stage",
           "type": "smallint",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": 0
         },
         "goal_sec": {
           "name": "goal_sec",
           "type": "integer",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": 14400
         },
         "cut": {
           "name": "cut",
           "type": "boolean",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": false
         },
         "stage_since": {
           "name": "stage_since",

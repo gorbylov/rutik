@@ -100,9 +100,9 @@ export const trainingState = pgTable(
 	'training_state',
 	{
 		id: smallint('id').primaryKey(),
-		stage: smallint('stage').notNull(),
-		goalSec: integer('goal_sec').notNull(),
-		cut: boolean('cut').notNull(),
+		stage: smallint('stage').notNull().default(0),
+		goalSec: integer('goal_sec').notNull().default(14400),
+		cut: boolean('cut').notNull().default(false),
 		stageSince: ts('stage_since').notNull()
 	},
 	(t) => [

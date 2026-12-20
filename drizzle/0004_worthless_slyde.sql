@@ -25,9 +25,9 @@ CREATE TABLE "training_sessions" (
 --> statement-breakpoint
 CREATE TABLE "training_state" (
 	"id" smallint PRIMARY KEY NOT NULL,
-	"stage" smallint NOT NULL,
-	"goal_sec" integer NOT NULL,
-	"cut" boolean NOT NULL,
+	"stage" smallint DEFAULT 0 NOT NULL,
+	"goal_sec" integer DEFAULT 14400 NOT NULL,
+	"cut" boolean DEFAULT false NOT NULL,
 	"stage_since" timestamp with time zone NOT NULL,
 	CONSTRAINT "training_state_singleton" CHECK ("training_state"."id" = 1),
 	CONSTRAINT "training_state_stage_range" CHECK ("training_state"."stage" between 0 and 7),

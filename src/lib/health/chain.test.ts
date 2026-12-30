@@ -161,6 +161,78 @@ test('closing an event moved here from the future does not hide the events befor
 	for (const list of [whole, parts]) expect([asks(list, '2026-12-23T09:00'), asks(list, '2026-12-30T09:00').map(([, date]) => date)]).toEqual([[], ['2026-12-30']]);
 });
 
+describe('the new half moved back over the day the old one waits for', () => {
+	const today = at('2026-12-28T10:00');
+	const every = (n: number, days: string[]) => series({ start: days[0], rec: rec({ freq: 'day', n }), doses: given(...days) });
+	const evenDays = every(2, ['2026-12-20', '2026-12-22', '2026-12-24', '2026-12-26']);
+	const course = daily({ doses: given('2026-12-25', '2026-12-26', '2026-12-27'), rec: rec({ freq: 'day', end: { type: 'count', count: 6 } }) });
+	const twice = series({
+		start: '2026-12-20', times: ['08:00', '20:00'], rec: rec({ freq: 'week', weekdays: [6] }),
+		doses: [dose('2026-12-20'), dose('2026-12-20', { keyIdx: 1 }), dose('2026-12-27')]
+	});
+	const split = (s: Series, key: string) => edit([s], 1, key, note, 'next', today);
+
+	test.each<[string, Series, string, string, string, string | null]>([
+		['every 2 days', evenDays, '2026-12-30', '2026-12-25', '2026-12-28', null],
+		['every 3 days', every(3, ['2026-12-19', '2026-12-22', '2026-12-25']), '2026-12-31', '2026-12-24', '2026-12-28', null],
+		['a finite daily course', course, '2026-12-29', '2026-12-19', '2026-12-28', null],
+		['weekly, two hours', twice, '2027-01-03', '2026-12-24', '2026-12-27', '20:00']
+	])('%s: the due dose is asked for once', (_, s, key, to, date, time) => {
+		for (const scope of ['all', 'next'] as const) {
+			const list = edit(split(s, key), 2, key, moveTo(to), scope, today);
+			const asked = list.flatMap((x) => pendingOf(x, today) ?? []);
+			expect(asked.map((o) => [o.date, o.time])).toEqual([[date, time]]);
+			expect(list.flatMap((x) => x.doses)).toHaveLength(s.doses.length);
+			const [o] = asked;
+			const done = give(list, o.seriesId, dose(o.keyDate, { keyIdx: o.keyIdx, givenDate: today.date }));
+			expect(asks(done, '2026-12-28T11:00')).toEqual([]);
+		}
+	});
+	test('the old event is kept by an override of the neighbour series', () => {
+		const before = split(evenDays, '2026-12-30');
+		const c = editSeries(by(before, 2), occ(by(before, 2), '2026-12-30'), moveTo('2026-12-25')(openedForm(by(before, 2), occ(by(before, 2), '2026-12-30'))), 'all', today);
+		expect(c.also).toMatchObject([{ id: 1, overrides: [{ keyDate: '2026-12-28', date: '2026-12-28', cancelled: false }] }]);
+		const list = applied(before, 2, c);
+		expect(slack(list, '2026-12-29T09:00').filter((x) => x.includes('прострочено'))).toEqual([]);
+		expect(asks(list, '2026-12-29T09:00')).toEqual([[2, '2026-12-29']]);
+	});
+	test('the same portion later today stands for the due one', () => {
+		const s = weekly({ times: ['08:00'] });
+		const now = at('2026-12-23T12:00');
+		let list = edit([s], 1, '2026-12-30', (f) => ({ ...f, times: ['22:00'] }), 'next', now);
+		list = edit(list, 2, '2026-12-30', moveTo('2026-12-23'), 'all', now);
+		expect([asks(list, '2026-12-23T12:00'), asks(list, '2026-12-23T22:00')]).toEqual([[], [[2, '2026-12-23']]]);
+	});
+});
+
+describe('two events put on one day by hand', () => {
+	const hours = (p: Partial<Series>) => daily({ times: ['08:00'], ...p });
+	const evening = (f: SeriesInput) => ({ ...moveTo('2026-12-30')(f), times: ['20:00'] });
+
+	test('tomorrow’s pill moved to this evening is asked for although the morning one is given', () => {
+		const s = hours({ doses: given('2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30') });
+		const list = edit([s], 1, '2026-12-31', evening, 'this', at('2026-12-30T10:00'));
+		expect(asks(list, '2026-12-30T19:59')).toEqual([]);
+		expect(asks(list, '2026-12-30T20:00')).toEqual([[1, '2026-12-30']]);
+		expect(slack(list, '2026-12-30T20:00')).toEqual(['💊 Від кліщів: сьогодні о 20:00.']);
+		expect(homeChip(list, at('2026-12-30T20:00'))).toMatchObject({ tone: 'plain', text: '💊 Від кліщів: о 20:00' });
+	});
+	test('yesterday’s missed pill moved to this evening is asked for too', () => {
+		const s = hours({});
+		const moved = edit([s], 1, '2026-12-29', evening, 'this', at('2026-12-30T07:00'));
+		const list = give(moved, 1, dose('2026-12-30'));
+		expect(asks(list, '2026-12-30T20:00')).toEqual([[1, '2026-12-30']]);
+		expect(slack(list, '2026-12-30T20:00')).toEqual(['💊 Від кліщів: сьогодні о 20:00.']);
+	});
+	test('without hours, or in the other half, one dose closes the day', () => {
+		const s = daily({ doses: given('2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28', '2026-12-29', '2026-12-30') });
+		const now = at('2026-12-30T10:00');
+		expect(asks(edit([s], 1, '2026-12-31', moveTo('2026-12-30'), 'this', now), '2026-12-30T10:00')).toEqual([]);
+		const halves = edit([{ ...s, times: ['08:00'] }], 1, '2026-12-31', note, 'next', now);
+		expect(asks(edit(halves, 2, '2026-12-31', evening, 'this', now), '2026-12-30T20:00')).toEqual([]);
+	});
+});
+
 test('linked: the order of a chain, single series and broken links', () => {
 	const chain = linked([series({ id: 3 }), series({ id: 1, continuedBy: 2 }), series({ id: 2, continuedBy: 3 }), series({ id: 4 }), series({ id: 5, continuedBy: 99 })]);
 	const ids = (list: Series[] | undefined) => list?.map((s) => s.id);

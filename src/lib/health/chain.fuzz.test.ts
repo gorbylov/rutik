@@ -6,9 +6,9 @@ import { clockOf } from './dates';
 import { bookVisit, type Change, deleteFrom, editSeries, openedForm, type Scope, shiftNext, thisAllowed } from './edit';
 import { setStart } from './form';
 import { parseSeries } from './input';
-import { occurrences } from './recurrence';
+import { occurrences, sortKey } from './recurrence';
 import { dueReminders } from './reminders';
-import { isDue, pendingOf } from './status';
+import { agenda, coveredInChain, isDue, pendingOf } from './status';
 import { applied, dose, rec, series } from './testkit';
 import type { Dose, LocalNow, Occurrence, Rec, Series, SeriesInput } from './types';
 
@@ -86,7 +86,7 @@ function single(r: Random, now: LocalNow): Act {
 		give,
 		{ name: `візит ${visit}`, run: (list, o) => (o.dose ? null : change(list, o, (s) => bookVisit(s, o, ...visit, now))) },
 		{ name: 'видалити цю', run: (list, o) => (o.dose ? null : change(list, o, (s) => deleteFrom(s, o, 'this', now))) },
-		save(`дата ${move}`, (f) => setStart(f, addDays(f.start, move)), 'this')
+		{ ...save(`дата ${move}`, (f) => setStart(f, addDays(f.start, move)), 'this'), move }
 	]);
 }
 /** Дії з усією половиною. */
@@ -106,6 +106,34 @@ function wide(r: Random): Act {
 
 const events = (list: Series[], now: LocalNow) => occurrences(list, addDays(now.date, -12), addDays(now.date, 25)).filter((o) => !o.orphan);
 
+/** Ту саму сьогоднішню порцію покажуть і попросять сьогодні ж, лише пізніше. Події, які веде вже інша половина, не рахуються. */
+function laterToday(due: Occurrence, list: Series[], now: LocalNow): boolean {
+	const hours = list.find((s) => s.id === due.seriesId)!.times;
+	const rows = agenda(list, now, null).days.find((d) => d.date === now.date)?.rows ?? [];
+	return due.date === now.date && rows.some(({ o, status }) => status === 'plan' && (o.time === due.time || !hours.includes(o.time ?? '')));
+}
+
+/**
+ * Людина сама перенесла майбутню подію на минулий час після простроченої, а за неї вже дали (її записали раніше або
+ * закрила доза пізнішої). Остання подія, що настала, закрита, тож давніша не чекає: так і в серії без поділу.
+ */
+function overtaken(due: Occurrence, o: Occurrence, act: Act, next: Series[], now: LocalNow): boolean {
+	if (!act.move || isDue(o, now)) return false;
+	const to = addDays(o.date, act.move);
+	const closed = (x: Occurrence) => !!x.dose || coveredInChain(next.find((s) => s.id === x.seriesId)!, x);
+	return events(next, now).some((x) => x.date === to && isDue(x, now) && sortKey(x) >= sortKey(due) && closed(x));
+}
+
+/**
+ * Подія на ту саму дату, що й дана, але на пізнішу годину: в одній серії про неї просять (людина сама поставила дві
+ * на один день), а доза іншої половини закриває весь день.
+ */
+const evening = (given: Occurrence, o: Occurrence) => !!o.time && given.date === o.date && sortKey(given) <= sortKey(o) && given.keyDate !== o.keyDate;
+function closedByOtherHalf(o: Occurrence, list: Series[], now: LocalNow): boolean {
+	const all = events(list, now);
+	return all.some((x) => !x.dose && face(x) === face(o) && all.some((y) => y.dose && y.seriesId !== x.seriesId && evening(y, x)));
+}
+
 /** Моменти, коли щось може змінитися: години подій і 09:00 кожного дня. */
 function* ticks(from: LocalNow): Generator<LocalNow> {
 	yield from;
@@ -114,7 +142,7 @@ function* ticks(from: LocalNow): Generator<LocalNow> {
 
 test('поділ заради примітки нічого не міняє, хоч що роблять з подіями далі', () => {
 	let compared = 0;
-	for (let run = FROM; run < FROM + RUNS; run++) {
+	histories: for (let run = FROM; run < FROM + RUNS; run++) {
 		const r = random(run);
 		let { list, now } = start(r);
 		let whole = list;
@@ -135,6 +163,8 @@ test('поділ заради примітки нічого не міняє, х�
 			[list, whole] = [next, nextWhole];
 			for (const t of ticks(now)) {
 				const [parts, one] = [list, whole].map((x) => waiting(x, t).map(face).join());
+				// Далі ця історія вже не однакова.
+				if (!parts && one && whole[0].times.length <= 1 && closedByOtherHalf(waiting(whole, t)[0], list, t)) continue histories;
 				hold(parts === one, `о ${clockOf(t)} просить ${parts || 'нічого'}, а без поділу ${one || 'нічого'}`, () => ({ run, log }));
 				compared++;
 			}
@@ -164,18 +194,14 @@ test('хоч які зміни: одне прохання на дозу, про�
 			const gave = records(next).length > records(list).length;
 			const [still] = waiting(next, now);
 			// Подія іншої половини, якої не чіпали, чекає далі, хіба що замість неї чекає відкрита або за неї щойно дали.
-			// Щоденний курс, який перенесли за неї в минуле, вже не чекає: так і без поділу.
-			const behind = !!due && !!act.move && addDays(o.date, act.move) < due.date && next.some((s) => s.rec?.freq === 'day');
-			// Людина сама перенесла: на пізніше сьогодні або вже дану подію повз прострочену.
-			const byHand = !!act.move && (!!o.dose || events(next, now).some((x) => !x.dose && x.date === now.date && !isDue(x, now)));
-			hold(!due || due.seriesId === o.seriesId || gave || behind || byHand || !!still, 'прострочене зникло', info);
+			hold(!due || due.seriesId === o.seriesId || gave || !!still || laterToday(due, next, now) || overtaken(due, o, act, next, now), 'прострочене зникло', info);
 			list = next;
 			splits = Math.max(splits, list.length);
 			now = later(now, r.pick([0, 30, 600, 1440, 2880]));
 		}
 		// Далі людина дає все, про що просять, о наступній перевірці.
 		const info = () => ({ run, log, list });
-		const gaveOn = new Set<string>();
+		const gaveOn = new Map<string, Occurrence>();
 		for (const t of ticks(now)) {
 			const asked = waiting(list, t);
 			hold(asked.length <= 1, `о ${clockOf(t)} просять двічі`, info);
@@ -187,8 +213,9 @@ test('хоч які зміни: одне прохання на дозу, про�
 			const [o] = asked;
 			if (list.every((s) => s.times.length <= 1)) {
 				// Одна порція на день: удруге за ту саму добу про неї не просять.
-				hold(!gaveOn.has(o.date), `о ${clockOf(t)} просять удруге за ${o.date}`, info);
-				gaveOn.add(o.date);
+				const first = gaveOn.get(o.date);
+				hold(!first || (first.seriesId === o.seriesId && evening(first, o)), `о ${clockOf(t)} просять удруге за ${o.date}`, info);
+				gaveOn.set(o.date, o);
 			}
 			list = record(list, o, { givenDate: t.date, givenAt: clockOf(t) });
 			hold(!waiting(list, t).length, `о ${clockOf(t)} після запису просять ще`, info);

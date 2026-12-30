@@ -380,6 +380,18 @@ test('a change of the new half that silences the old one is undone in both', asy
 	expect(await undo(undoIdOf(r), NOW)).toBe(true);
 	expect(await listSeries()).toEqual(before);
 });
+test('a due event kept in the old half when the new one is moved over it: undo restores both', async () => {
+	const { id } = await createSeries({ ...tick, start: '2026-12-22', rec: rec({ freq: 'day', n: 2 }) }, NOW);
+	for (const day of ['2026-12-22', '2026-12-24', '2026-12-26', '2026-12-28']) await give(key(id, day), yuriy);
+	await mutate(id, NOW, patch('2027-01-01', { note: 'інша' }, 'next'));
+	const before = await listSeries();
+	const r = await mutate(2, NOW, patch('2027-01-01', { start: '2026-12-27' }, 'all'));
+	const list = await listSeries();
+	expect(list.map((s) => pendingOf(s, nowLocal)?.date)).toEqual(['2026-12-30', undefined]);
+	expect(list[0].overrides).toMatchObject([{ keyDate: '2026-12-30', date: '2026-12-30', cancelled: false }]);
+	expect(await undo(undoIdOf(r), NOW)).toBe(true);
+	expect(await listSeries()).toEqual(before);
+});
 test('undo in the old half queued behind a split of it is refused, not half done', async () => {
 	const { id } = await createSeries(tick, NOW);
 	const changedNote = await setNote(id);

@@ -545,8 +545,26 @@ function editNext(s: Series, o: Occurrence, f: SeriesInput, cut: string, created
 // ——— Низка ———
 
 /**
+ * Змінена половина own забрала собі день, якого чекала попередня, але події на нього не має. Та сама подія лишається
+ * в попередній серії: її виняток показує, що цей день не передано.
+ */
+function keepWaiting(chain: Series[], before: Series[], own: Series[], was: { series: Series; o: Occurrence }, now: LocalNow): void {
+	const { o } = was;
+	const i = chain.findIndex((x) => x.id === was.series.id);
+	if (!before.includes(was.series) || i < 0 || waitingOf(chain, now)) return;
+	// Ту саму порцію попросять сьогодні ж, лише пізніше. Інша година попереднього графіка — це інша порція.
+	const otherPortion = (x: Occurrence) => x.time !== o.time && was.series.times.includes(x.time ?? '');
+	const later = (x: Occurrence) => !x.dose && !x.orphan && !isDue(x, now) && !otherPortion(x);
+	if (o.date === now.date && occurrences(chain.filter((x) => own.some((y) => y.id === x.id)), now.date, now.date).some(later)) return;
+	const old = chain[i];
+	chain[i] = withOverride(old, o, { cancelled: false, date: o.date, time: o.time, title: '', booked: o.booked });
+	// Її вже закрила доза, яку людина перенесла на пізніше: тримати нічого.
+	if (!waitingOf(chain, now)) chain[i] = old;
+}
+
+/**
  * Останній крок кожної дії: зміна однієї серії не будить подій решти низки. Чекати далі може лише та, що чекала
- * до неї, або подія самої зміненої серії, яку вже перевірив settle.
+ * до неї, або подія самої зміненої серії, яку вже перевірив settle. І навпаки: та, що чекала в сусідній, не губиться.
  */
 function quiet(s: Series, change: Change, now: LocalNow): Change {
 	const bare = <T extends Partial<Series>>({ links: _, ...x }: T) => x as T;
@@ -564,6 +582,7 @@ function quiet(s: Series, change: Change, now: LocalNow): Change {
 		for (let w = first; w && !(was && w.series.id === was.series.id && sameSlot(w.o, was.o)); w = waitingOf(chain, now)) {
 			chain[chain.indexOf(w.series)] = hush(w.series, w.o, [], now);
 		}
+		if (was && own.length) keepWaiting(chain, before, own, was, now);
 		also.push(...chain.filter((x) => !before.includes(x) && !after.includes(x) && !own.includes(x)));
 	}
 	const mine = (x: Series) => x.id === s.id || x.id === TAIL_ID;

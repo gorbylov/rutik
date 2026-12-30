@@ -52,15 +52,18 @@ const replaced = (s: Series) => replacedBy(s.links?.after ?? [], s);
 
 /**
  * Пізнішу подію записали вже після дати o, або того самого дня дали іншу: друга порція була б подвійною.
+ * У межах однієї серії пізнішу годину того самого дня людина поставила сама, тож її доза раніше не закриває.
  * Лише коли на день одна порція: вечірня, позначена заздалегідь, не закриває ранкову.
  */
 function covered(chain: Series[], s: Series, o: Occurrence): boolean {
 	if (!onePerDay(s)) return false;
+	const sameDay = (y: Series, x: Occurrence) =>
+		y.id === s.id ? sortKey(x) > sortKey(o) || (o.time === null && !sameKey(x, o)) : onePerDay(y);
 	return chain.some((y) =>
 		y.doses.some((d) => {
 			if (d.givenDate < o.date) return false;
 			const x = findOccurrence(y, { seriesId: y.id, keyDate: d.keyDate, keyIdx: d.keyIdx });
-			return !!x && !x.orphan && (x.date > o.date || (x.date === o.date && onePerDay(y) && !sameKey(x, o)));
+			return !!x && !x.orphan && (x.date > o.date || (x.date === o.date && sameDay(y, x)));
 		})
 	);
 }

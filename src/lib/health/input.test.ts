@@ -49,3 +49,18 @@ test('an untouched date and rule of the opened event are not checked again', () 
 	expect(parseSeries(JSON.stringify({ ...form, rec: { ...rule, end: { type: 'until', date: '2026-12-29' } } }), opened).ok).toBe(false);
 	expect(parseSeries(JSON.stringify({ ...form, rec: { ...rule, n: 0 } }), opened).ok).toBe(false);
 });
+test('a weekly series starts on the first day of its rule', () => {
+	// 26 грудня 2026 — субота.
+	const form = { ...good, title: 'Від кліщів', start: '2026-12-26', rec: { ...good.rec, n: 2, weekdays: [2] } };
+	const start = (patch: object, opened?: object) => {
+		const r = parseSeries(JSON.stringify({ ...form, ...patch }), opened as SeriesInput | undefined);
+		return r.ok && r.value.start;
+	};
+	expect(start({})).toBe('2027-01-06');
+	expect(start({ start: '2026-12-30' })).toBe('2026-12-30');
+	expect(start({ rec: { ...form.rec, freq: 'day' } })).toBe('2026-12-26');
+	expect(start({ note: 'інше' }, form)).toBe('2026-12-26');
+	expect(start({ start: '2026-12-27' }, form)).toBe('2027-01-06');
+	// Дату не міняли: прострочена подія не має переїхати на день нового правила.
+	expect(start({}, { ...form, rec: { ...form.rec, freq: 'month', weekdays: [] } })).toBe('2026-12-26');
+});

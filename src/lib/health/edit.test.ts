@@ -533,3 +533,28 @@ test('R3: a new step keeps the hour of a waiting visit', () => {
 	const c = edit(v, occ(v, '2027-01-26'), { rec: rec({ n: 2 }) }, 'all');
 	expect(pendingOf(c.update!, now)).toMatchObject({ date: '2026-12-28', time: '10:00', booked: true });
 });
+test('S1: a shift back does not bring a second dose onto the day of the waiting event', () => {
+	const run = (times: string[], time: string | null, clock: string, p: Partial<Override> = {}, own = false) => {
+		const s = series({ start: '2026-12-29', times, rec: rec({ freq: 'day' }), overrides: [over('2026-12-31', { time, ...p })] });
+		const move = (from: string, to: string) => faces(edit(s, occ(s, from, p.keyIdx), { start: to }, 'all', at(`2026-12-30T${clock}`)), '2026-12-30', '2026-12-31');
+		return own ? move('2026-12-31', '2026-12-30') : move('2027-01-01', '2026-12-31');
+	};
+	expect(run(['08:00'], '10:00', '09:00')).toEqual(['12-30 08:00', '12-31 08:00']);
+	expect(run([], '10:00', '09:00')).toEqual(['12-30', '12-31']);
+	expect(run(['20:00'], '21:30', '20:30')).toEqual(['12-30 20:00', '12-31 20:00']);
+	// Інша порція сьогодні ще попереду, а візит людина призначила сама.
+	expect(run(['08:00', '20:00'], '21:30', '09:00', { keyIdx: 1 })).toEqual(['12-30 08:00', '12-30 21:30', '12-31 08:00', '12-31 20:00']);
+	expect(run(['08:00'], '10:00', '09:00', { date: '2026-12-30', booked: true })).toContain('12-30 10:00 візит');
+	// Саму завтрашню перенесли на сьогодні: вона заступає ту, що чекала.
+	expect(run(['08:00'], '10:00', '09:00', {}, true)).toEqual(['12-30 10:00', '12-31 08:00']);
+});
+test('S2: a shifted event does not overwrite a booked visit', () => {
+	const s = series({ start: '2027-01-06', rec: rec({ freq: 'week', weekdays: [2, 4] }), overrides: [over('2027-01-08', { date: '2027-01-11', time: '10:00', booked: true }), over('2027-01-13', { date: '2027-01-14' })] });
+	const o = occ(s, '2027-01-06'), f = openedForm(s, o);
+	const c = edit(s, o, { start: '2027-01-08', rec: movedRec(f.rec, f.start, '2027-01-08') }, 'all');
+	expect(faces(c, '2027-01-01', '2027-01-16')).toEqual(['01-08', '01-11 10:00 візит', '01-16']);
+});
+test.each(['all', 'next'] as const)('S3, %s: the first event moves even if the series starts on another weekday', (scope) => {
+	const s = series({ start: '2026-12-26', rec: rec({ freq: 'week', n: 2, weekdays: [2] }) });
+	expect(upcoming(result(edit(s, occ(s, '2027-01-06'), { start: '2027-01-13' }, scope)), '2026-12-26', '2027-02-01')).toEqual(['2027-01-13', '2027-01-27']);
+});

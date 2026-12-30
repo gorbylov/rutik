@@ -144,7 +144,8 @@ function shiftedDays(s: Series, o: Occurrence, f: SeriesInput): Layout {
 		// Новий день тижня може випередити решту, тому дивимося на цілий перший тиждень.
 		const first = (from: string) => earliest(dayOf(from), ...daysFrom(s, from, s.rec!.weekdays.length).map(dayOf));
 		// Якщо серія починалася з відкритої події, зсув не додає нічого раніше за неї.
-		const start = daysFrom(s, s.start)[0] === o.keyDate ? latest(first(s.start), earliest(o.keyDate, f.start)) : first(s.start);
+		const [begin = s.start] = daysFrom(s, s.start);
+		const start = begin === o.keyDate ? latest(first(begin), earliest(begin, f.start)) : first(begin);
 		return { start, rec, floor: s.activeFrom && first(s.activeFrom), dayOf };
 	}
 
@@ -276,7 +277,9 @@ function carryOverrides(next: Series, s: Series, o: Occurrence, was: Occurrence 
 	const taken = [places.own, places.waited].filter((x) => x !== null);
 	const ruled = new Set(seriesDates(s, latest(s.start, ...s.overrides.map((x) => x.keyDate))));
 	let out = next;
-	for (const x of s.overrides) {
+	// Візити останні: вони самі обходять зайняті місця.
+	const queue = [...s.overrides].sort((a, b) => Number(a.booked) - Number(b.booked));
+	for (const x of queue) {
 		if (sameSlot(x, o) || !ruled.has(x.keyDate)) continue;
 		let slot: Slot | null = { keyDate: plan.dayOf(x.keyDate)!, keyIdx: plan.hours[x.keyIdx] };
 		if (plan.days === 'shift') {
@@ -366,6 +369,18 @@ function askAfterHandover(s: Series, own: Slot, others: boolean, now: LocalNow):
 	return planned ? s : { ...s, continuedAt: null };
 }
 
+/**
+ * Подія, що чекає, лишилася на своїй даті, а зсув привів туди ж іншу з тією самою порцією: просити можна лише одну.
+ * Відкриту людина поставила туди сама, тож лишається вона; візити не чіпаємо.
+ */
+function onePortion(s: Series, was: Occurrence, waited: Slot, own: Slot | null, now: LocalNow): Series {
+	const kept = find(s, waited);
+	if (kept?.date !== was.date) return s;
+	const later = occurrences([s], now.date, was.date).filter((x) => !x.dose && !x.booked && x.keyIdx === waited.keyIdx && !isDue(x, now) && !sameSlot(x, waited));
+	const stays = later.find((x) => own && sameSlot(x, own)) ?? kept;
+	return later.length ? [kept, ...later].filter((x) => !x.booked && !sameSlot(x, stays)).reduce((out, x) => cancel(out, x), s) : s;
+}
+
 /** Дні, які поділ із перенесенням назад віддав новій серії, хоч їхні записи лишилися в старій. */
 type Gap = { given: Slot[]; waiting: Slot | null };
 
@@ -407,7 +422,9 @@ function rebuild(s: Series, o: Occurrence, f: SeriesInput, was: Occurrence | nul
 	const allowed: Slot[] = gap.waiting ? [{ keyDate: gap.waiting.keyDate, keyIdx: plan.hours[gap.waiting.keyIdx] }] : [];
 	if (own && !o.dose && (plan.dateChanged || plan.ownWaited || !isDue(o, now))) allowed.push(own);
 	const movedByHand = plan.ownWaited && (plan.dateChanged || !plan.ownTimeKept);
-	return was && waited && !movedByHand ? settleKeeping(next, allowed, was, waited, now) : settle(next, allowed, now);
+	if (!was || !waited || movedByHand) return settle(next, allowed, now);
+	const settled = settleKeeping(next, allowed, was, waited, now);
+	return plan.days === 'shift' && !plan.ownWaited ? onePortion(settled, was, waited, own, now) : settled;
 }
 
 // ——— Поділ ———

@@ -1,6 +1,7 @@
 // Перевірка форми події: єдиний захист від сторонніх даних. Чисті функції.
 import { sameRule } from './edit';
 import { monthModes, seriesDates } from './recurrence';
+import { daysFrom } from './rekey';
 import type { End, Rec, SeriesInput } from './types';
 
 export const NOTIFY = [0, 30, 60, 1440, 10080, 20160] as const;
@@ -68,6 +69,8 @@ function parseRec(raw: unknown, start: string, opened?: SeriesInput): Rec | null
 	return rec;
 }
 
+const firstDay = (start: string, rec: Rec) => daysFrom({ start, rec }, start)[0] ?? start;
+
 function parse(raw: unknown, opened?: SeriesInput): SeriesInput {
 	check(typeof raw === 'string');
 	const data: unknown = JSON.parse(raw);
@@ -83,13 +86,15 @@ function parse(raw: unknown, opened?: SeriesInput): SeriesInput {
 	check(Array.isArray(times) && times.length <= 4 && times.every(isTime));
 	check(unique(times).length === times.length, SAME_TIMES);
 	check(Array.isArray(notify) && notify.every((x) => oneOf(NOTIFY, x)));
+	const rec = parseRec(data.rec, start, opened);
 	return {
 		kind,
 		title,
 		note,
-		start,
+		// Тижнева серія починається з першого дня за правилом. Дату відкритої події, якої не міняли, не чіпаємо.
+		start: rec?.freq === 'week' && opened?.start !== start ? firstDay(start, rec) : start,
 		times: [...(times as string[])].sort(),
-		rec: parseRec(data.rec, start, opened),
+		rec,
 		notify: unique(notify as number[]).sort((a, b) => a - b)
 	};
 }

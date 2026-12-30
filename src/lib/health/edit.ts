@@ -8,7 +8,7 @@
 import { weekdayOf } from '../walks/schedule';
 import { addDays } from '../walks/time';
 import { addMonths, clockOf, daysBetween } from './dates';
-import { dayOfMonth, monthLength, monthModes, occurrences, seriesDates, stepDay } from './recurrence';
+import { countUpTo, dayOfMonth, monthLength, monthModes, occurrences, seriesDates, stepDay } from './recurrence';
 import { cancel, daysFrom, earliest, find, hourMap, latest, movedAhead, placeDoses, portions, sameSlot, settle, settleKeeping, type Slot, WINDOWS, withOverride } from './rekey';
 import { isDue, nextAfter, pendingOf } from './status';
 import type { End, LocalNow, Occurrence, Override, Rec, Series, SeriesInput } from './types';
@@ -127,6 +127,16 @@ function startBefore(day: string, rec: Rec, i: number, number = dayOfMonth(day))
 /** Дати й крок ті самі; могло змінитися закінчення. */
 const sameDays = (s: Series, f: SeriesInput): Layout => ({ start: s.start, rec: f.rec, floor: s.activeFrom, dayOf: (day) => day });
 
+/** Номер дня за правилом (для дня поза правилом — номер попереднього). Дні рахуються один раз, із запасом. */
+function dayIndex(rule: { start: string; rec: Rec | null }): (day: string) => number {
+	let days: string[] = [];
+	let upto = '';
+	return (day) => {
+		if (day > upto) days = seriesDates(rule, (upto = addDays(day, 3660)));
+		return countUpTo(days, day) - 1;
+	};
+}
+
 /** Крок той самий, дні зсунуто за відкритою подією. */
 function shiftedDays(s: Series, o: Occurrence, f: SeriesInput): Layout {
 	const { rec } = f;
@@ -149,7 +159,7 @@ function shiftedDays(s: Series, o: Occurrence, f: SeriesInput): Layout {
 		return { start, rec, floor: s.activeFrom && first(s.activeFrom), dayOf };
 	}
 
-	const index = (day: string) => seriesDates({ start: s.start, rec: endless(s.rec) }, day).length - 1;
+	const index = dayIndex({ start: s.start, rec: endless(s.rec) });
 	const { start, extra } = startBefore(f.start, rec, index(o.keyDate));
 	const dayOf = (day: string) => stepDay(start, rec, index(day) + extra);
 	const [first = s.start] = s.activeFrom ? daysFrom(s, s.activeFrom) : [];
@@ -410,7 +420,10 @@ function rebuild(s: Series, o: Occurrence, f: SeriesInput, was: Occurrence | nul
 	const ownVisible = own && !o.dose && (plan.dateChanged || o.date >= now.date);
 	next.activeFrom = activeFromOf(next, s, plan, [...(waited ? [waited] : []), ...(ownVisible ? [own] : [])], now);
 	const given = gap.given.map((x) => ({ ...x, keyIdx: plan.hours[x.keyIdx] }));
+	// Набір даних місць: пошук серед записів на кожен закритий день був би квадратичним.
+	const dosed = new Set(next.doses.map((d) => `${d.keyDate}|${d.keyIdx}`));
 	for (const slot of [...closedDays(s, was, o, plan, now), ...given]) {
+		if (dosed.has(`${slot.keyDate}|${slot.keyIdx}`)) continue;
 		const busy = [own, waited, ...next.overrides].some((x) => x && sameSlot(x, slot));
 		if (!busy && find(next, slot)?.dose === null) next = cancel(next, slot);
 	}

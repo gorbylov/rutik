@@ -3,7 +3,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Change } from '../../health/edit';
 import { clockOf, localNow } from '../../health/dates';
 import { findOccurrence } from '../../health/recurrence';
-import type { Dose, Key, Series, SeriesInput } from '../../health/types';
+import type { Dose, Key, Occurrence, Series, SeriesInput } from '../../health/types';
 import { localToUtc } from '../../walks/time';
 import { config } from '../config';
 import { db } from '../db';
@@ -158,6 +158,12 @@ export async function createSeries(f: SeriesInput, now: Date): Promise<{ id: num
 
 /** Блокує серію (select … for update), викликає fn, застосовує Change. gone: серії немає або fn повернула null. */
 export async function mutate(id: number, now: Date, fn: (s: Series) => Change | null): Promise<{ ok: true; undoId: string } | { ok: false }> {
+	const r = await write(id, now, fn);
+	return r ? { ok: true, undoId: r.undoId } : { ok: false };
+}
+
+/** Те саме, що mutate, але віддає й серії, якими вони стали після запису. */
+async function write(id: number, now: Date, fn: (s: Series) => Change | null): Promise<{ undoId: string; after: Series[] } | null> {
 	const entry = await db.transaction(async (tx) => {
 		if (!(await lock(tx, [id])).length) return null;
 		const { series: before, stored } = await read(tx, [id]);
@@ -167,15 +173,16 @@ export async function mutate(id: number, now: Date, fn: (s: Series) => Change | 
 		const ids = [id, ...(await apply(tx, id, change, stored, now))];
 		return { ids, before, after: (await read(tx, ids)).series, stored };
 	});
-	return entry ? { ok: true, undoId: remember(entry, now) } : { ok: false };
+	return entry && { undoId: remember(entry, now), after: entry.after };
 }
 
-export type GiveResult = { status: 'given'; undoId: string } | { status: 'already'; dose: Dose } | { status: 'gone' };
+/** series і occurrence — стан, який щойно записано. */
+export type GiveResult = { status: 'given'; undoId: string; series: Series; occurrence: Occurrence } | { status: 'already'; dose: Dose } | { status: 'gone' };
 
 /** Записує «дано». Серію блокує mutate, тож запис не потрапить у серію, яку саме ділять. */
 export async function giveDose(key: Key, a: { userId: number; givenDate: string; note: string; now: Date }): Promise<GiveResult> {
 	let given: Dose | null = null;
-	const r = await mutate(key.seriesId, a.now, (s) => {
+	const r = await write(key.seriesId, a.now, (s) => {
 		const o = findOccurrence(s, key);
 		if (!o) return null;
 		if (o.dose) {
@@ -186,7 +193,10 @@ export async function giveDose(key: Key, a: { userId: number; givenDate: string;
 		const dose: Dose = { keyDate: key.keyDate, keyIdx: key.keyIdx, givenDate: a.givenDate, givenAt: toLocal(a.now), userId: a.userId, userName: '', note: a.note };
 		return { update: { ...s, doses: [...s.doses, dose] }, insert: [], remove: false };
 	});
-	if (r.ok) return { status: 'given', undoId: r.undoId };
+	if (r) {
+		const series = r.after.find((s) => s.id === key.seriesId)!;
+		return { status: 'given', undoId: r.undoId, series, occurrence: findOccurrence(series, key)! };
+	}
 	return given ? { status: 'already', dose: given } : { status: 'gone' };
 }
 

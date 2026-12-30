@@ -80,7 +80,8 @@ function parse(raw: unknown, opened?: SeriesInput): SeriesInput {
 	const title = data.title.trim();
 	const note = data.note.trim();
 	check(title, NO_TITLE);
-	check(title.length <= 60 && note.length <= 300);
+	// Нульовий символ база не прийме.
+	check(title.length <= 60 && note.length <= 300 && !`${title}${note}`.includes('\0'));
 	check(oneOf(['pill', 'vaccine'] as const, kind));
 	check(isDate(start));
 	check(Array.isArray(times) && times.length <= 4 && times.every(isTime));

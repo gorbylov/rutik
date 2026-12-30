@@ -3,7 +3,7 @@ import { plural } from '../walks/format';
 import { DAY_SHORT, weekdayOf } from '../walks/schedule';
 import { addDays } from '../walks/time';
 import { addMonths, fmtDate } from './dates';
-import type { Key, MonthMode, Occurrence, Rec, Series, SeriesInput } from './types';
+import type { Dose, Key, MonthMode, Occurrence, Override, Rec, Series, SeriesInput } from './types';
 
 type Rule = Pick<SeriesInput, 'start' | 'rec'>;
 
@@ -39,33 +39,66 @@ function period(start: string, rec: Rec, i: number): { from: string; days: strin
 /** Дата номер i правила без тижнів; від'ємний i — назад від start. */
 export const stepDay = (start: string, rec: Rec, i: number): string => period(start, rec, i).from;
 
-/** Дні за правилом від start до upto включно, без винятків. */
+type Built = { days: string[]; next: number; done: boolean };
+/** Уже пораховані дні останніх правил: одне правило питають багато разів. */
+const built = new Map<string, Built>();
+const BUILT_LIMIT = 32;
+
+/** Дні за правилом від start до upto включно, без винятків. Щоразу новий масив. */
 export function seriesDates({ start, rec }: Rule, upto: string): string[] {
 	if (!rec) return start <= upto ? [start] : [];
+	const key = JSON.stringify([start, rec]);
+	let entry = built.get(key);
+	if (!entry) {
+		if (built.size >= BUILT_LIMIT) built.delete(built.keys().next().value!);
+		built.set(key, (entry = { days: [], next: 0, done: false }));
+	}
+	extend(start, rec, entry, upto);
+	return entry.days.slice(0, countUpTo(entry.days, upto));
+}
+
+/** Дораховує цілі періоди, поки їхній початок не пізніший за upto. */
+function extend(start: string, rec: Rec, entry: Built, upto: string): void {
 	const { end } = rec;
-	const limit = end.type === 'until' && end.date < upto ? end.date : upto;
+	const until = end.type === 'until' ? end.date : null;
 	const count = end.type === 'count' ? end.count : Infinity;
-	const out: string[] = [];
-	for (let i = 0; ; i++) {
-		const { from, days } = period(start, rec, i);
-		if (from > limit) return out;
+	while (!entry.done) {
+		const { from, days } = period(start, rec, entry.next);
+		if (until !== null && from > until) entry.done = true;
+		if (entry.done || from > upto) return;
 		for (const day of days) {
-			if (day > limit || out.length >= count) return out;
-			out.push(day);
+			if ((until !== null && day > until) || entry.days.length >= count) {
+				entry.done = true;
+				return;
+			}
+			entry.days.push(day);
 		}
+		entry.next++;
 	}
 }
 
-/** Подія за ключем з урахуванням винятку й запису; ruled — дні за правилом, що містять keyDate, якщо він їм відповідає. */
-function resolve(s: Series, keyDate: string, keyIdx: number, ruled: Set<string>): Occurrence | null {
+/** Скільки днів упорядкованого списку не пізніші за upto. */
+export function countUpTo(days: string[], upto: string): number {
+	let low = 0;
+	let high = days.length;
+	while (low < high) {
+		const mid = (low + high) >> 1;
+		if (days[mid] <= upto) low = mid + 1;
+		else high = mid;
+	}
+	return low;
+}
+
+type Stored = { override?: Override; dose: Dose | null };
+const slotKey = (keyDate: string, keyIdx: number) => `${keyDate}|${keyIdx}`;
+
+/** Подія за ключем з урахуванням винятку й запису; ruled — чи дає правило день keyDate. */
+function resolve(s: Series, keyDate: string, keyIdx: number, ruled: boolean, { override, dose }: Stored): Occurrence | null {
 	const times = s.times.length ? s.times : [null];
-	const same = (x: { keyDate: string; keyIdx: number }) => x.keyDate === keyDate && x.keyIdx === keyIdx;
-	const override = s.overrides.find(same);
-	const dose = s.doses.find(same) ?? null;
 	const base = { seriesId: s.id, keyDate, keyIdx, kind: s.kind, dose };
 
 	// Записане не зникає, навіть якщо графік потім змінили.
-	if (!ruled.has(keyDate) || keyIdx >= times.length) {
+	if (!ruled || keyIdx >= times.length) {
 		return dose && { ...base, title: s.title, date: dose.givenDate, time: null, booked: false, orphan: true };
 	}
 	if (override?.cancelled && !dose) return null;
@@ -84,6 +117,13 @@ function resolve(s: Series, keyDate: string, keyIdx: number, ruled: Set<string>)
 /** Порядок подій: дата, потім година; без години — перші. */
 export const sortKey = (o: Occurrence) => `${o.date} ${o.time ?? ''}`;
 
+/** Перші за ключем, як у Array.find. */
+function byKey<T extends { keyDate: string; keyIdx: number }>(list: T[]): Map<string, T> {
+	const map = new Map<string, T>();
+	for (const x of list) if (!map.has(slotKey(x.keyDate, x.keyIdx))) map.set(slotKey(x.keyDate, x.keyIdx), x);
+	return map;
+}
+
 /** Події з датою (після перенесення) у [from, to], за датою й часом; без часу — перші. */
 export function occurrences(list: Series[], from: string, to: string): Occurrence[] {
 	const out: Occurrence[] = [];
@@ -91,14 +131,19 @@ export function occurrences(list: Series[], from: string, to: string): Occurrenc
 		// Перенести подію можна як завгодно далеко, тому ключі винятків і записів беруться окремо від проміжку.
 		const stored = [...s.overrides, ...s.doses];
 		const horizon = stored.reduce((max, x) => (x.keyDate > max ? x.keyDate : max), to);
+		const storedDays = new Set(stored.map((x) => x.keyDate));
+		const overrides = byKey(s.overrides);
+		const doses = byKey(s.doses);
 		const ruled = new Set(seriesDates(s, horizon));
 		const keys = new Map<string, [string, number]>();
 		for (const day of ruled) {
-			for (let i = 0; i < Math.max(1, s.times.length); i++) keys.set(`${day}|${i}`, [day, i]);
+			// Без винятку чи запису дата події збігається з днем за правилом: поза проміжком її не розбираємо.
+			if ((day < from || day > to) && !storedDays.has(day)) continue;
+			for (let i = 0; i < Math.max(1, s.times.length); i++) keys.set(slotKey(day, i), [day, i]);
 		}
-		for (const x of stored) keys.set(`${x.keyDate}|${x.keyIdx}`, [x.keyDate, x.keyIdx]);
-		for (const [keyDate, keyIdx] of keys.values()) {
-			const o = resolve(s, keyDate, keyIdx, ruled);
+		for (const x of stored) keys.set(slotKey(x.keyDate, x.keyIdx), [x.keyDate, x.keyIdx]);
+		for (const [key, [keyDate, keyIdx]] of keys) {
+			const o = resolve(s, keyDate, keyIdx, ruled.has(keyDate), { override: overrides.get(key), dose: doses.get(key) ?? null });
 			if (o && o.date >= from && o.date <= to) out.push(o);
 		}
 	}
@@ -107,7 +152,10 @@ export function occurrences(list: Series[], from: string, to: string): Occurrenc
 
 export function findOccurrence(s: Series, key: Key): Occurrence | null {
 	if (key.seriesId !== s.id) return null;
-	return resolve(s, key.keyDate, key.keyIdx, new Set(seriesDates(s, key.keyDate)));
+	const { keyDate, keyIdx } = key;
+	const same = (x: { keyDate: string; keyIdx: number }) => x.keyDate === keyDate && x.keyIdx === keyIdx;
+	const ruled = seriesDates(s, keyDate).at(-1) === keyDate;
+	return resolve(s, keyDate, keyIdx, ruled, { override: s.overrides.find(same), dose: s.doses.find(same) ?? null });
 }
 
 /** Режими, можливі для дати: date завжди; nth, якщо тиждень місяця 1–4; last, якщо день тижня останній. */

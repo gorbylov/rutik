@@ -51,7 +51,9 @@ export function hourMap(doses: Dose[], before: string[], after: string[]): numbe
  */
 export function placeDoses(doses: Dose[], live: number, target: (d: Dose) => Slot & { moved: boolean }): Dose[] {
 	const placed = new Map<Dose, Slot>();
-	const free = (slot: Slot) => ![...placed.values()].some((x) => sameSlot(x, slot));
+	// Набір, а не перебір: записів бувають десятки тисяч.
+	const taken = new Set<string>();
+	const free = ({ keyDate, keyIdx }: Slot) => !taken.has(`${keyDate}|${keyIdx}`);
 	const wanted = doses.map((d) => ({ d, to: target(d) })).sort((a, b) => Number(b.to.moved) - Number(a.to.moved));
 	for (const { d, to } of wanted) {
 		let { keyDate, keyIdx } = to;
@@ -61,6 +63,7 @@ export function placeDoses(doses: Dose[], live: number, target: (d: Dose) => Slo
 			else keyIdx = spare;
 		}
 		placed.set(d, { keyDate, keyIdx });
+		taken.add(`${keyDate}|${keyIdx}`);
 	}
 	return doses.map((d) => ({ ...d, ...placed.get(d)! }));
 }

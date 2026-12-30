@@ -3,6 +3,7 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import type { EventView } from '#lib/server/health/actions.ts';
 	import HealthKey from './HealthKey.svelte';
+	import StepTitle from './StepTitle.svelte';
 
 	let { event, edit = null, onlyThis, busy, error = '', submit, oncancel }: {
 		event: EventView;
@@ -14,9 +15,9 @@
 	const removing = $derived(!edit);
 </script>
 
-<div class="title">
+<StepTitle>
 	{#if !event.repeats}Видалити подію?{:else if removing}Видалити повторювану подію{:else}Змінити повторювану подію{/if}
-</div>
+</StepTitle>
 {#if !event.repeats}<p class="muted">Запис про вже дане теж буде видалено.</p>{/if}
 {#if error}<p class="body danger" role="alert">{error}</p>{/if}
 <form method="POST" action={removing ? '?/healthDelete' : '?/healthEdit'} class="stack" use:enhance={submit}>

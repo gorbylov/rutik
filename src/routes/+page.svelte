@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { enhance, type SubmitFunction } from '$app/forms';
+	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import logo from '#lib/assets/rutik-round.webp';
 	import { submitOutcome } from '#lib/client/addForm.ts';
 	import { doubleTap } from '#lib/client/doubleTap.ts';
-	import { healthReply } from '#lib/client/healthReply.ts';
 	import { refreshWhenReachable } from '#lib/client/refresh.ts';
 	import AccidentSheet from '#lib/components/AccidentSheet.svelte';
 	import DayCells from '#lib/components/DayCells.svelte';
@@ -15,6 +14,7 @@
 	import PlacePicker from '#lib/components/PlacePicker.svelte';
 	import ProfileMenu from '#lib/components/ProfileMenu.svelte';
 	import Stepper from '#lib/components/Stepper.svelte';
+	import Toast from '#lib/components/Toast.svelte';
 	import type { AccidentView, WalkView } from '#lib/server/walks/view.ts';
 	import { accidentLabel, placeInto, type Place } from '#lib/walks/accidents.ts';
 	import { marks, sinceText } from '#lib/walks/format.ts';
@@ -25,8 +25,6 @@
 	// «Вдома» зазвичай одна калюжа.
 	const HOME_PEE = 1;
 	const HOME_POO = 0;
-	const NOTICE_MS = 3500;
-	const UNDO_MS = 7000;
 
 	let { data }: PageProps = $props();
 
@@ -41,12 +39,10 @@
 	let freshAccidentId: number | null = $state(null);
 	let now = $state(Date.now());
 	let healthTarget: HealthTarget = $state.raw(null);
-	let undoing = $state(false);
-	let notice: { text: string; error: boolean; undoId: string | null } | null = $state.raw(null);
+	let toast: Toast | undefined = $state();
 	let freshId: number | null = $state(null);
 	let busy = $state(false);
 	let recordButton: HTMLButtonElement | undefined = $state();
-	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 	// Прихована гра: компонент вантажиться окремим шматком лише після подвійного дотику на логотипі.
 	let playing = $state(false);
 	let Game: Component<{ onclose: () => void }> | null = $state.raw(null);
@@ -94,29 +90,6 @@
 		}
 	}
 
-	function show(text: string, error = false, undoId: string | null = null) {
-		notice = { text, error, undoId };
-		clearTimeout(noticeTimer);
-		noticeTimer = setTimeout(() => (notice = null), undoId ? UNDO_MS : NOTICE_MS);
-	}
-
-	const undo: SubmitFunction = ({ cancel, formData }) => {
-		if (undoing) return cancel();
-		undoing = true;
-		return async ({ result, update }) => {
-			try {
-				if (result.type === 'redirect') return await update();
-				const reply = healthReply(result);
-				if (reply.ok) notice = null;
-				// Збій зв'язку: скасувати ще можна.
-				else show(reply.message, true, reply.stale ? null : String(formData.get('undoId')));
-				if (reply.ok || reply.stale) await invalidateAll();
-			} finally {
-				undoing = false;
-			}
-		};
-	};
-
 	// Спершу перевіряємо, чи сервер відповідає: невдале оновлення даних замінило б застосунок сторінкою помилки.
 	function reload() {
 		void refreshWhenReachable({ fetchFn: fetch, invalidate: invalidateAll, goToLogin: () => location.assign('/login') });
@@ -129,18 +102,20 @@
 		reload();
 	}
 
-	// Час іде: раз на 30 секунд оновлюємо «N хв тому» й дані; при поверненні на вкладку одразу.
+	// Час іде: раз на 30 секунд оновлюємо «N хв тому» й дані, крім часу, коли відкрита шторка. При поверненні на
+	// вкладку — навіть із шторкою: могла минути ніч, а «сьогодні» йде в запис. Шторка тримає свої дані сама.
 	$effect(() => {
-		const refresh = () => {
+		const refresh = (sheetOpen: boolean) => {
 			if (document.visibilityState !== 'visible') return;
 			now = Date.now();
-			if (!editing && !editingAccident && !healthTarget && !playing) reload();
+			if (!sheetOpen && !playing) reload();
 		};
-		const timer = setInterval(refresh, 30_000);
-		document.addEventListener('visibilitychange', refresh);
+		const onvisible = () => refresh(false);
+		const timer = setInterval(() => refresh(!!(editing || editingAccident || healthTarget)), 30_000);
+		document.addEventListener('visibilitychange', onvisible);
 		return () => {
 			clearInterval(timer);
-			document.removeEventListener('visibilitychange', refresh);
+			document.removeEventListener('visibilitychange', onvisible);
 		};
 	});
 </script>
@@ -238,7 +213,7 @@
 				}
 				if (outcome.fresh === 'accident') freshAccidentId = data.accidents.at(-1)?.id ?? null;
 				if (outcome.fresh === 'walk') freshId = data.cells.findLast((c) => c.kind === 'walk')?.walk.id ?? null;
-				show(outcome.notice.text, outcome.notice.error);
+				toast?.show(outcome.notice.text, null, outcome.notice.error);
 			};
 		}}
 	>
@@ -263,21 +238,11 @@
 
 <EditSheet bind:walk={editing} maxLocalInput={data.maxLocalInput} />
 <AccidentSheet bind:accident={editingAccident} maxLocalInput={data.maxLocalInput} />
-<HealthSheets bind:target={healthTarget} today={data.health.today} ondone={(text, undoId, error) => show(text, error, undoId)} />
+<HealthSheets bind:target={healthTarget} today={data.health.today} ondone={(...message) => toast?.show(...message)} />
 
 {#if playing && Game}<Game onclose={closeGame} />{/if}
 
-{#if notice}
-	<div class="toast body" class:is-error={notice.error}>
-		<span role={notice.error ? 'alert' : 'status'}>{notice.text}</span>
-		{#if notice.undoId}
-			<form method="POST" action="?/healthUndo" use:enhance={undo}>
-				<input type="hidden" name="undoId" value={notice.undoId} />
-				<button class="link" disabled={undoing}>Скасувати</button>
-			</form>
-		{/if}
-	</div>
-{/if}
+<Toast bind:this={toast} />
 
 <style>
 	h1, h2 { margin: 0; }
@@ -313,7 +278,7 @@
 	.chip { position: relative; display: inline-flex; align-items: center; min-width: 0; min-height: 36px; padding: 0 var(--space-3); border-radius: var(--radius-pill); border: 2px solid var(--ink); background: none; color: var(--ink); text-decoration: none; white-space: nowrap; cursor: pointer; }
 	.chip::before { content: ''; position: absolute; inset: -8px 0; }
 	.chip:active { background: var(--line); }
-	.chip.late { border-color: var(--late); }
+	.chip.late { border-color: var(--late); color: var(--late); }
 	.chip.done { border-color: var(--leaf); color: var(--leaf); }
 	.chip-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 	/* pre: пробіл після двокрапки на початку хвоста не згортається. */
@@ -325,7 +290,4 @@
 	.hero .label, .hero .caption { color: var(--on-cone-muted); }
 	.hero .time { margin: var(--space-2) 0; }
 	.hero .none { margin-top: var(--space-2); }
-	/* Сповіщення вгорі: внизу воно закривало б кнопку запису. */
-	.toast { position: fixed; z-index: 10; left: 50%; top: calc(env(safe-area-inset-top) + var(--space-2)); transform: translateX(-50%); width: calc(100% - 2 * var(--space-4)); max-width: calc(480px - 2 * var(--space-4)); display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); min-height: 52px; background: var(--surface); border: 2px solid var(--leaf); color: var(--leaf); border-radius: var(--radius-md); padding: var(--space-1) var(--space-4); }
-	.toast.is-error { border-color: var(--danger); color: var(--danger); }
 </style>

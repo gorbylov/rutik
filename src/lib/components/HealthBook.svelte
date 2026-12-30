@@ -2,21 +2,24 @@
 	// Візит до лікаря: переносить лише одну подію на день і час візиту.
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import type { EventView } from '#lib/server/health/actions.ts';
+	import { untrack } from 'svelte';
 	import HealthKey from './HealthKey.svelte';
+	import StepTitle from './StepTitle.svelte';
 
 	let { event, today, busy, error, submit, oncancel }: {
 		event: EventView; today: string; busy: boolean; error: string; submit: SubmitFunction; oncancel: () => void;
 	} = $props();
 
-	const planned = $derived(event.occurrence.date);
+	// today може змінитися, поки шторка відкрита: обраного дня це не чіпає.
+	const day = untrack(() => (event.occurrence.date > today ? event.occurrence.date : today));
 </script>
 
-<div class="title">Записалися до лікаря</div>
+<StepTitle>Записалися до лікаря</StepTitle>
 <p class="muted">Перенесе лише цю подію. Наступні лишаться за графіком.</p>
 <form method="POST" action="?/healthBook" use:enhance={submit}>
 	<HealthKey of={event.key} />
 	<div class="two">
-		<label class="field"><span class="label">День</span><input type="date" name="date" min={today} max="2100-12-31" value={planned > today ? planned : today} required /></label>
+		<label class="field"><span class="label">День</span><input type="date" name="date" min={today} max="2100-12-31" value={day} required /></label>
 		<label class="field"><span class="label">Час</span><input type="time" name="time" value="10:00" /></label>
 	</div>
 	{#if error}<p class="body danger" role="alert">{error}</p>{/if}

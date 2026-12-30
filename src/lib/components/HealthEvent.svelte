@@ -7,6 +7,7 @@
 	import type { EventView } from '#lib/server/health/actions.ts';
 	import { DAY_SHORT, weekdayOf } from '#lib/walks/schedule.ts';
 	import HealthKey from './HealthKey.svelte';
+	import StepTitle from './StepTitle.svelte';
 
 	type Next = 'give' | 'book' | 'form' | 'delete';
 	let { event, today, busy, error, give, ungive, go, onclose }: {
@@ -30,7 +31,7 @@
 </script>
 
 <div class="head">
-	<div class="title">{KIND_EMOJI[o.kind]} {o.title}</div>
+	<StepTitle>{KIND_EMOJI[o.kind]} {o.title}</StepTitle>
 	<div>{DAY_SHORT[weekdayOf(o.date)]}, {fmtDate(o.date, today)}{o.time ? `, ${o.time}` : ''}</div>
 	<div class="caption muted">{o.orphan ? 'за попереднім графіком' : event.rule}</div>
 </div>

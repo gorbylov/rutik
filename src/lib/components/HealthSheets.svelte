@@ -26,11 +26,12 @@
 	import HealthKey from './HealthKey.svelte';
 	import HealthScope from './HealthScope.svelte';
 	import Sheet from './Sheet.svelte';
+	import StepTitle from './StepTitle.svelte';
 
 	let { target = $bindable(null), today, ondone }: {
 		target?: HealthTarget;
 		today: string;
-		/** error — збій, про який шторка вже не скаже: її закрили, поки йшов запит. */
+		/** error — відмова, про яку скаже сторінка: графік змінився або шторку закрили, поки йшов запит. */
 		ondone: (text: string, undoId: string | null, error?: boolean) => void;
 	} = $props();
 
@@ -86,10 +87,17 @@
 				const reply = healthReply(result);
 				const here = open && target === sent;
 				if (reply.ok) done(reply, here);
-				else if (here) {
+				else if (here && !reply.stale) {
 					error = reply.message;
 					failed?.();
-				} else ondone(reply.message, null, true);
+				} else {
+					// Відкрита подія застаріла, повторити з нею вже нічого не можна.
+					if (here) {
+						given = null;
+						close();
+					}
+					ondone(reply.message, null, true);
+				}
 				if (reply.ok || reply.stale) await invalidateAll();
 			} finally {
 				busy = false;
@@ -140,7 +148,7 @@
 			<HealthScope {event} onlyThis={!event.occurrence.dose} {busy} {error} submit={send(saved('Видалено.'))} oncancel={close} />
 		{:else if step === 'shift' && given}
 			{@const late = daysBetween(event.occurrence.date, given.givenDate)}
-			<div class="title">Наступна дата</div>
+			<StepTitle>Наступна дата</StepTitle>
 			<p>Дали на {nDays(Math.abs(late))} {late > 0 ? 'пізніше' : 'раніше'}, ніж за графіком. Коли давати наступну?</p>
 			{#if error}<p class="body danger" role="alert">{error}</p>{/if}
 			<button type="button" class="btn btn-block" disabled={busy} onclick={close}>За графіком: {fmtDate(given.offer.planned, today)}</button>

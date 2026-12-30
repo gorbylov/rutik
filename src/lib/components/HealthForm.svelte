@@ -15,6 +15,7 @@
 	import HealthKey from './HealthKey.svelte';
 	import HealthScope from './HealthScope.svelte';
 	import Segments from './Segments.svelte';
+	import StepTitle from './StepTitle.svelte';
 
 	let { event, today, busy, error, send, saved, oncancel }: {
 		event: EventView | null; today: string; busy: boolean; error: string;
@@ -116,7 +117,7 @@
 {#if asking && event && opened && parsed.ok}
 	<HealthScope {event} edit={{ series, opened: JSON.stringify(opened) }} onlyThis={thisOnly(opened, event.ownTime, parsed.value)} {busy} {submit} {oncancel} />
 {:else}
-	<div class="title">{event ? 'Змінити подію' : 'Нова подія'}</div>
+	<StepTitle>{event ? 'Змінити подію' : 'Нова подія'}</StepTitle>
 	<form method="POST" action={event ? '?/healthEdit' : '?/healthCreate'} use:enhance={check}>
 		<input type="hidden" name="series" value={series} />
 		{#if event}
@@ -247,7 +248,7 @@
 	.fact { background: var(--ground); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); }
 	.custom { display: grid; gap: var(--space-3); }
 	.custom input { background: var(--surface); }
-	.weekdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--space-1); }
+	.weekdays { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-1); }
 	.weekdays button { min-width: 0; min-height: var(--tap-min); padding: 0; border-radius: var(--radius-pill); border: 2px solid var(--control-border); background: var(--surface); cursor: pointer; }
 	.weekdays button[aria-pressed='true'] { background: var(--cone); color: var(--on-cone); border-color: var(--cone); }
 </style>

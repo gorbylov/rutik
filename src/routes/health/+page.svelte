@@ -6,6 +6,7 @@
 	import HealthKey from '#lib/components/HealthKey.svelte';
 	import HealthRow from '#lib/components/HealthRow.svelte';
 	import HealthSheets, { type HealthTarget } from '#lib/components/HealthSheets.svelte';
+	import Toast from '#lib/components/Toast.svelte';
 	import type { Row } from '#lib/health/status.ts';
 	import type { Occurrence } from '#lib/health/types.ts';
 	import type { EventView } from '#lib/server/health/actions.ts';
@@ -13,15 +14,12 @@
 	import { onMount, tick } from 'svelte';
 	import type { PageProps } from './$types';
 
-	const NOTICE_MS = 3500;
-	const UNDO_MS = 7000;
 	const SWIPE_PX = 60;
 
 	let { data }: PageProps = $props();
 	let target: HealthTarget = $state.raw(null);
 	let busy = $state(false);
-	let notice: { text: string; error: boolean; undoId: string | null } | null = $state.raw(null);
-	let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+	let toast: Toast | undefined = $state();
 	/** Таблетка, кружечок якої натиснули. */
 	let giving: EventView | null = $state.raw(null);
 	let giveForm: HTMLFormElement | undefined = $state();
@@ -42,12 +40,6 @@
 			return { ...day, heading };
 		});
 	});
-
-	function show(text: string, undoId: string | null = null, error = false) {
-		notice = { text, error, undoId };
-		clearTimeout(noticeTimer);
-		noticeTimer = setTimeout(() => (notice = null), undoId ? UNDO_MS : NOTICE_MS);
-	}
 
 	function openEvent(row: Row, mode: 'event' | 'give' = 'event') {
 		target = { mode, event: data.events[keyOf(row.o)] };
@@ -70,26 +62,9 @@
 			try {
 				if (result.type === 'redirect') return await update();
 				const reply = healthReply(result);
-				if (!reply.ok) show(reply.message, null, true);
+				if (!reply.ok) toast?.show(reply.message, null, true);
 				else if (reply.shift && !target) target = { mode: 'shift', event, offer: reply.shift, givenDate, undoId: reply.undoId };
-				else show('Записано.', reply.undoId);
-				if (reply.ok || reply.stale) await invalidateAll();
-			} finally {
-				busy = false;
-			}
-		};
-	};
-
-	const undo: SubmitFunction = ({ cancel, formData }) => {
-		if (busy) return cancel();
-		busy = true;
-		return async ({ result, update }) => {
-			try {
-				if (result.type === 'redirect') return await update();
-				const reply = healthReply(result);
-				if (reply.ok) notice = null;
-				// Збій зв'язку: скасувати ще можна.
-				else show(reply.message, reply.stale ? null : String(formData.get('undoId')), true);
+				else toast?.show('Записано.', reply.undoId);
 				if (reply.ok || reply.stale) await invalidateAll();
 			} finally {
 				busy = false;
@@ -120,13 +95,16 @@
 		}
 	});
 
-	// Раз на 30 секунд і при поверненні на вкладку підтягуємо записи другої людини.
+	// Раз на 30 секунд підтягуємо записи другої людини, крім часу, коли відкрита шторка. При поверненні на
+	// вкладку — завжди: могла минути ніч, а «сьогодні» йде в запис. Шторка тримає свою подію сама.
 	$effect(() => {
 		const refresh = () => {
-			if (document.visibilityState !== 'visible' || target || busy) return;
+			if (document.visibilityState !== 'visible' || busy) return;
 			void refreshWhenReachable({ fetchFn: fetch, invalidate: invalidateAll, goToLogin: () => location.assign('/login') });
 		};
-		const timer = setInterval(refresh, 30_000);
+		const timer = setInterval(() => {
+			if (!target) refresh();
+		}, 30_000);
 		document.addEventListener('visibilitychange', refresh);
 		return () => {
 			clearInterval(timer);
@@ -193,19 +171,9 @@
 	<input type="hidden" name="givenDate" value={data.today} />
 </form>
 
-<HealthSheets bind:target today={data.today} ondone={show} />
+<HealthSheets bind:target today={data.today} ondone={(...message) => toast?.show(...message)} />
 
-{#if notice}
-	<div class="toast body" class:is-error={notice.error}>
-		<span role={notice.error ? 'alert' : 'status'}>{notice.text}</span>
-		{#if notice.undoId}
-			<form method="POST" action="?/healthUndo" use:enhance={undo}>
-				<input type="hidden" name="undoId" value={notice.undoId} />
-				<button class="link" disabled={busy}>Скасувати</button>
-			</form>
-		{/if}
-	</div>
-{/if}
+<Toast bind:this={toast} />
 
 <style>
 	h1, h2 { margin: 0; }
@@ -225,6 +193,4 @@
 	.fab { position: fixed; z-index: 2; right: max(var(--space-4), calc(50% - 240px + var(--space-4))); bottom: calc(env(safe-area-inset-bottom) + var(--space-4)); width: var(--tap-primary); height: var(--tap-primary); border: 0; border-radius: 50%; padding: 0; background: var(--petal); color: var(--on-petal); font-size: 32px; line-height: 1; cursor: pointer; }
 	.fab:active { background: var(--petal-pressed); }
 	.fab.away { opacity: 0; }
-	.toast { position: fixed; z-index: 10; left: 50%; top: calc(env(safe-area-inset-top) + var(--space-2)); transform: translateX(-50%); width: calc(100% - 2 * var(--space-4)); max-width: calc(480px - 2 * var(--space-4)); display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); min-height: 52px; background: var(--surface); border: 2px solid var(--leaf); color: var(--leaf); border-radius: var(--radius-md); padding: var(--space-1) var(--space-4); }
-	.toast.is-error { border-color: var(--danger); color: var(--danger); }
 </style>

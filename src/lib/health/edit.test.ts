@@ -513,3 +513,23 @@ test('a new step keeps the date of the overdue event', () => {
 	const other = edit(s, occ(s, '2026-11-26'), { rec: rec({ freq: 'week', weekdays: [0] }) }, 'all');
 	expect(asks(other)).toEqual(['2026-12-26']);
 });
+test.each(['all', 'next'] as const)('R1, %s: a shift moves an unopened changed hour and day with their event', (scope) => {
+	const run = (s: Series, start: string, to: string) => faces(edit(s, occ(s, '2026-12-30'), { start }, scope), '2026-12-30', to);
+	const s = (p: Partial<Series>) => series({ start: '2026-12-30', times: ['20:00'], rec: rec({ freq: 'day' }), ...p });
+	expect(run(s({ overrides: [over('2026-12-31', { time: '21:30' })] }), '2026-12-31', '2027-01-02')).toEqual(['12-31 20:00', '01-01 21:30', '01-02 20:00']);
+	expect(run(s({ times: ['08:00', '20:00'], overrides: [over('2026-12-31', { keyIdx: 1, time: '21:30' })] }), '2026-12-31', '2027-01-01')).toEqual(['12-31 08:00', '12-31 20:00', '01-01 08:00', '01-01 21:30']);
+	const w = s({ rec: rec({ freq: 'week', weekdays: [2] }), overrides: [over('2027-01-06', { time: '21:30' }), over('2027-01-13', { date: '2027-01-14', time: '20:00' })] });
+	expect(run(w, '2027-01-06', '2027-01-27')).toEqual(['01-06 20:00', '01-13 21:30', '01-21 20:00', '01-27 20:00']);
+});
+test('R2: next from a short month keeps every later event', () => {
+	const s = series({ start: '2026-10-31', doses: given('2026-10-31', '2026-11-30') });
+	const o = occ(s, '2026-11-30');
+	for (const scope of ['all', 'next'] as const) expect(upcoming(result(edit(s, o, { start: '2026-12-02' }, scope)))).toEqual(['2027-01-02', '2027-02-02', '2027-03-02']);
+	const counted = series({ start: '2026-10-31', rec: rec({ end: { type: 'count', count: 4 } }), doses: given('2026-10-31', '2026-11-30') });
+	expect(upcoming(result(edit(counted, occ(counted, '2026-11-30'), { start: '2026-12-02' }, 'next')), '2026-12-30', '2028-01-01')).toEqual(['2027-01-02', '2027-02-02']);
+});
+test('R3: a new step keeps the hour of a waiting visit', () => {
+	const v = series({ kind: 'vaccine', start: '2026-11-26', overrides: [over('2026-12-26', { date: '2026-12-28', time: '10:00', booked: true })], doses: given('2026-11-26') });
+	const c = edit(v, occ(v, '2027-01-26'), { rec: rec({ n: 2 }) }, 'all');
+	expect(pendingOf(c.update!, now)).toMatchObject({ date: '2026-12-28', time: '10:00', booked: true });
+});

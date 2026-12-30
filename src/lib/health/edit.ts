@@ -286,13 +286,15 @@ function carryOverrides(next: Series, s: Series, o: Occurrence, was: Occurrence 
 			else if (x.cancelled) slot = busy.some((y) => sameSlot(y, slot!)) ? null : slot;
 			// Дане лишається при своєму записі, а пропущене зсув не повертає (див. closedDays).
 			else if (!event || event.dose || isDue(event, now)) slot = null;
-			else if (!isPlain(s, x)) ({ slot, rec: out.rec } = placeOther(out, x, busy, plan));
+			else if (x.booked) ({ slot, rec: out.rec } = placeOther(out, x, busy, plan));
 		}
 		const isWas = !!was && sameSlot(x, was);
 		if (!slot || slot.keyIdx >= plan.live || (!isWas && taken.some((y) => sameSlot(y, slot!)))) continue;
 		// Година, що дорівнювала годині серії, міняється разом із нею.
 		const time = x.time === hourOf(s.times, x.keyIdx) ? hourOf(plan.times, slot.keyIdx) : x.time;
-		out = withOverride(out, slot, { ...x, date: isPlain(s, x) ? slot.keyDate : x.date, time, title: x.title === s.title ? '' : x.title });
+		// Візит призначено на певний день; решта йде за своєю подією з тим самим відступом.
+		const date = x.booked ? x.date : addDays(slot.keyDate, daysBetween(x.keyDate, x.date));
+		out = withOverride(out, slot, { ...x, date, time, title: x.title === s.title ? '' : x.title });
 	}
 	return out;
 }
@@ -385,7 +387,9 @@ function rebuild(s: Series, o: Occurrence, f: SeriesInput, was: Occurrence | nul
 	if (was && waited && !plan.ownWaited && plan.days === 'step' && !isDaily(next.rec)) {
 		// Новий крок дає події, що чекає, інший ключ, але не іншу дату.
 		const { date, booked } = was;
-		if (booked || date !== waited.keyDate) next = withOverride(next, waited, { cancelled: false, date, time: hourOf(next.times, waited.keyIdx), title: '', booked });
+		const hour = hourOf(next.times, waited.keyIdx);
+		const time = was.time === hourOf(s.times, was.keyIdx) ? hour : was.time;
+		if (booked || date !== waited.keyDate || time !== hour) next = withOverride(next, waited, { cancelled: false, date, time, title: '', booked });
 	}
 	if (own) next = keepOwn(next, s, o, f, plan, own, now);
 	const ownVisible = own && !o.dose && (plan.dateChanged || o.date >= now.date);
@@ -451,7 +455,8 @@ function editNext(s: Series, o: Occurrence, f: SeriesInput, cut: string, created
 	const rule = s.rec!;
 	const before = daysBefore(s, first).length;
 	// 31 число, що в лютому стало 28-м: нова серія рахує від того самого початку, а дні до поділу ховає.
-	const sameStart = !dateChanged && numbered(rule) && dayOfMonth(s.start) !== dayOfMonth(first);
+	const sameRuleDays = !dateChanged || (!stepChanged && !o.orphan);
+	const sameStart = sameRuleDays && numbered(rule) && dayOfMonth(s.start) !== dayOfMonth(first);
 	const hidden = latest(first, s.activeFrom ?? first);
 	const tail: Series = {
 		...s,

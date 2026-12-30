@@ -27,7 +27,7 @@ const CASES: Case[] = [
 	['дві години, вечірня пізніше', series({ start: '2026-12-28', times: ['08:00', '20:00'], rec: rec({ freq: 'day' }), overrides: [over('2026-12-30', { keyIdx: 1, time: '21:30' })], doses: [dose('2026-12-29', { keyIdx: 1 }), dose('2026-12-30')] }), [['2026-12-30', 1], ['2026-12-30', 0], ['2026-12-31', 1]]],
 	['четверта середа, перенесена в п’ятий тиждень', series({ start: '2026-11-25', rec: rec({ mode: 'nth' }), overrides: [over('2026-12-23', { date: '2026-12-31' })], doses: given('2026-11-25') }), [['2026-12-23'], ['2027-01-27']]],
 	['остання середа, перенесена на початок місяця', series({ start: '2026-11-25', rec: rec({ mode: 'last' }), overrides: [over('2026-12-30', { date: '2027-01-04' })], doses: given('2026-11-25') }), [['2026-12-30'], ['2027-01-27']]],
-	['31 число', series({ start: '2026-10-31', doses: given('2026-10-31', '2026-11-30') }), [['2027-02-28'], ['2026-12-31'], ['2027-03-31']]],
+	['31 число', series({ start: '2026-10-31', doses: given('2026-10-31', '2026-11-30') }), [['2027-02-28'], ['2026-12-31'], ['2027-03-31'], ['2026-11-30']]],
 	['29 лютого', series({ ...yearly, start: '2024-02-29', doses: given('2024-02-29', '2025-02-28', '2026-02-28') }), [['2027-02-28'], ['2028-02-29']]],
 	['курс на 7 днів', series({ start: '2026-12-28', times: ['08:00', '20:00'], rec: rec({ freq: 'day', end: { type: 'count', count: 7 } }), doses: ['2026-12-28', '2026-12-29'].flatMap((d) => [dose(d), dose(d, { keyIdx: 1 })]) }), [['2026-12-30'], ['2026-12-31', 1], ['2026-12-28'], ['2026-12-29', 1]]],
 	['місячний курс до дати, 31 число', series({ start: '2026-12-31', rec: rec({ end: { type: 'until', date: '2027-05-31' } }) }), [['2026-12-31'], ['2027-02-28']]],
@@ -46,6 +46,8 @@ const CASES: Case[] = [
 	['щосереди о 20:00, візит в іншої події', series({ start: '2026-12-16', times: ['20:00'], rec: weekly(2), overrides: [over('2027-01-06', { date: '2027-01-08', time: '10:00', booked: true })], doses: given('2026-12-16', '2026-12-23') }), [['2026-12-30'], ['2026-12-23'], ['2027-01-13']]],
 	['щосереди, інша подія видалена', series({ start: '2026-12-16', rec: weekly(2), overrides: [over('2027-01-06', { cancelled: true })], doses: given('2026-12-16', '2026-12-23', '2026-12-30') }), [['2026-12-30'], ['2027-01-13']]],
 	['щомісячна вакцина, минула записана наперед', series({ kind: 'vaccine', start: '2026-11-26', overrides: [over('2026-12-26', { date: '2027-01-05', time: '10:00', booked: true })], doses: given('2026-11-26') }), [['2027-01-26'], ['2026-11-26']]],
+	['щодня о 20:00, завтра о 21:30', daily({ times: ['20:00'], doses: given('2026-12-29'), overrides: [over('2026-12-31', { time: '21:30' })] }), [['2026-12-30'], ['2027-01-03']]],
+	['щосереди о 20:00, інша подія о 21:30', series({ start: '2026-12-16', times: ['20:00'], rec: weekly(2), overrides: [over('2027-01-06', { time: '21:30' })], doses: given('2026-12-16', '2026-12-23') }), [['2026-12-30'], ['2027-01-13']]],
 	// Раніша порція дня пропущена, пізніша чекає, нічого не дано.
 	['ранкова пропущена, вечірня чекає', daily({ start: '2026-12-30', doses: [] }), [['2026-12-30'], ['2026-12-30', 1]], at('2026-12-30T21:00')],
 	['щомісячна о 08:00 і 20:00, прострочена', series({ start: '2026-12-28', times: ['08:00', '20:00'] }), [['2026-12-28'], ['2026-12-28', 1], ['2027-01-28']]]
@@ -153,7 +155,15 @@ function checkOthers(s: Series, o: Occurrence, { f, by }: Pick<Edit, 'f' | 'by'>
 			const back = undone(list, natural).filter((e) => e.time === (hour ?? times[0] ?? null) && e.keyDate === natural);
 			expect(back).toEqual([]);
 		}
-		if (before && (statusOf(before, s, now) === 'plan' || (was && was.keyDate === x.keyDate && was.keyIdx === x.keyIdx))) {
+		const waits = !!was && was.keyDate === x.keyDate && was.keyIdx === x.keyIdx;
+		if (by === 'date' && inNew && !x.booked) {
+			// Разом зі своєю подією: той самий відступ від дня за правилом і власна година.
+			const sameMove = s.rec?.freq === 'day' || (s.rec?.freq === 'week' && weekdayOf(x.keyDate) === weekdayOf(o.keyDate) && o.date === o.keyDate);
+			const [key, day] = [x.keyDate, x.date].map((d) => addDays(d, shift));
+			if (!x.cancelled && !waits && sameMove && key > now.date && day > now.date && key !== f.start) {
+				expect(undone(list, day).map((e) => e.time)).toContain(x.time);
+			}
+		} else if (before && (statusOf(before, s, now) === 'plan' || waits)) {
 			const time = x.time === hour && !hour ? (times[0] ?? null) : x.time;
 			expect(undone(list, x.date).filter((e) => e.time === time && e.booked === x.booked)).not.toEqual([]);
 		}
@@ -163,6 +173,12 @@ function checkOthers(s: Series, o: Occurrence, { f, by }: Pick<Edit, 'f' | 'by'>
 			if (day !== f.start) expect(undone(list, day).filter((e) => e.time === hour)).toEqual([]);
 		}
 	}
+}
+
+/** Найбільше неданих порцій на один день попереду; візити не рахуються. */
+function busiest(list: Series[], now: LocalNow): number {
+	const days = list.flatMap((x) => occurrences([x], now.date, addDays(now.date, 120))).filter((e) => !e.dose && !e.booked);
+	return Math.max(0, ...[...Map.groupBy(days, (e) => e.date).values()].map((x) => x.length));
 }
 
 /** Чекає та сама подія, а не якась інша: зі своєю датою, зсунута разом з усіма або відкрита, яку людина перенесла. */
@@ -193,6 +209,7 @@ describe.each(rows)('будь-яка зміна: $name', ({ s, o, now }) => {
 		const [p] = wait;
 		const keepsStep = by !== 'rule' || name === 'без кінця';
 		if (keepsStep) checkOthers(s, o, { f, by }, scope, list, now);
+		if (by === 'date' && scope !== 'this') expect(busiest(list, now)).toBeLessThanOrEqual(busiest([s], now));
 		if (was && p) checkSameWaits(was, own, p, o, { name, f, moved, by }, list.at(-1)!.times, now.date);
 		if (!was && p) {
 			expect(o.dose).toBeNull();

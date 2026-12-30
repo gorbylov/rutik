@@ -16,7 +16,7 @@ export const find = (s: Series, { keyDate, keyIdx }: Slot): Occurrence | null =>
 
 const ALL = [0, 1, 2, 3];
 /** Спершу близькі дні; далекі лише для рідкісних повторень. */
-const WINDOWS = [400, 36_890];
+export const WINDOWS = [400, 36_890];
 
 /** Перші n днів правила, не раніші за from, які підходять. */
 export function daysFrom(rule: { start: string; rec: Rec | null }, from: string, n = 1, fits: (day: string) => boolean = () => true): string[] {

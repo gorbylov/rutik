@@ -1,7 +1,7 @@
 // Стани подій, «що чекає», список і позначка головної. Чисті функції.
 import { plural } from '../walks/format';
 import { addDays } from '../walks/time';
-import { daysBetween, nDays, relDay } from './dates';
+import { clockOf, daysBetween, nDays, relDay } from './dates';
 import { findOccurrence, occurrences, sortKey } from './recurrence';
 import type { Dose, Key, Kind, LocalNow, Occurrence, Series } from './types';
 
@@ -44,8 +44,9 @@ function coveredByLater(s: Series, o: Occurrence): boolean {
 	});
 }
 
-/** Єдина подія серії, яка чекає: остання, час якої настав, якщо вона не дана. */
+/** Єдина подія серії, яка чекає: остання, час якої настав, якщо вона не дана. Продовжена серія вже нічого не просить. */
 export function pendingOf(s: Series, now: LocalNow): Occurrence | null {
+	if (s.continuedAt && clockOf(now) >= s.continuedAt) return null;
 	const last = occurrences([s], addDays(now.date, -PENDING_LOOKBACK_DAYS), now.date)
 		.filter((o) => !o.orphan && overdue(o, now) >= 0)
 		.at(-1);

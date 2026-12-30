@@ -170,3 +170,9 @@ test('agenda of a future month starts at its first day and keeps the overdue pin
 	expect(a.pinned.map((r) => r.o.date)).toEqual(['2026-12-01']);
 	expect([a.days[0].date, a.days[0].rows[0].status]).toEqual(['2027-03-01', 'plan']);
 });
+test('a continued series asks only until the next one takes over', () => {
+	const s = series({ start: '2026-12-29', times: ['22:30'], rec: rec({ freq: 'day', end: { type: 'until', date: '2026-12-29' } }), continuedAt: '2026-12-30T08:00' });
+	const o = occurrences([s], '2026-12-29', '2026-12-29')[0];
+	expect([pendingOf(s, at('2026-12-30T00:15'))?.date, statusOf(o, s, at('2026-12-30T07:59'))]).toEqual(['2026-12-29', 'due']);
+	expect([pendingOf(s, at('2026-12-30T08:00')), statusOf(o, s, at('2026-12-30T08:00'))]).toEqual([null, 'missed']);
+});

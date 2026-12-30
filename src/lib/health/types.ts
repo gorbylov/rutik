@@ -8,8 +8,12 @@ export type SeriesInput = { kind: Kind; title: string; note: string; start: stri
 export type Override = { keyDate: string; keyIdx: number; cancelled: boolean; date: string; time: string | null; title: string; booked: boolean };
 /** givenAt — місцевий час самого запису 'YYYY-MM-DDTHH:MM'. */
 export type Dose = { keyDate: string; keyIdx: number; givenDate: string; givenAt: string; userId: number; userName: string; note: string };
-/** activeFrom: недані події з keyDate до цього дня сховані (день за правилом, а не після перенесення). createdAt — місцевий 'YYYY-MM-DDTHH:MM'. */
-export type Series = SeriesInput & { id: number; activeFrom: string | null; createdAt: string; overrides: Override[]; doses: Dose[] };
+/**
+ * activeFrom: недані події з keyDate до цього дня сховані (день за правилом, а не після перенесення).
+ * createdAt — місцевий 'YYYY-MM-DDTHH:MM'.
+ * continuedAt — такий самий момент, коли графік продовжує інша серія: відтоді ця про недане вже не просить.
+ */
+export type Series = SeriesInput & { id: number; activeFrom: string | null; createdAt: string; continuedAt: string | null; overrides: Override[]; doses: Dose[] };
 export type Key = { seriesId: number; keyDate: string; keyIdx: number };
 export type Occurrence = Key & { kind: Kind; title: string; date: string; time: string | null; booked: boolean; orphan: boolean; dose: Dose | null };
 export type LocalNow = { date: string; min: number };

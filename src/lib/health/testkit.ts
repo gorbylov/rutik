@@ -5,7 +5,7 @@ import type { Dose, LocalNow, Rec, Series } from './types';
 export function series(p: Partial<Series> = {}): Series {
 	return {
 		id: 1, kind: 'pill', title: 'Від кліщів', note: '', start: '2026-07-30', times: [], rec: rec(), notify: [0],
-		activeFrom: null, createdAt: '2026-01-01T00:00', overrides: [], doses: [], ...p
+		activeFrom: null, createdAt: '2026-01-01T00:00', continuedAt: null, overrides: [], doses: [], ...p
 	};
 }
 

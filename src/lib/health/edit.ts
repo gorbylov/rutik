@@ -7,9 +7,9 @@
 // «Ця й наступні» — поділ, який нічого не змінює, і rebuild другої половини.
 import { weekdayOf } from '../walks/schedule';
 import { addDays } from '../walks/time';
-import { addMonths, daysBetween } from './dates';
+import { addMonths, clockOf, daysBetween } from './dates';
 import { dayOfMonth, monthLength, monthModes, occurrences, seriesDates, stepDay } from './recurrence';
-import { cancel, daysFrom, earliest, find, hourMap, latest, movedAhead, placeDoses, portions, sameSlot, settle, settleKeeping, type Slot, withOverride } from './rekey';
+import { cancel, daysFrom, earliest, find, hourMap, latest, movedAhead, placeDoses, portions, sameSlot, settle, settleKeeping, type Slot, WINDOWS, withOverride } from './rekey';
 import { isDue, nextAfter, pendingOf } from './status';
 import type { End, LocalNow, Occurrence, Rec, Series, SeriesInput } from './types';
 
@@ -296,6 +296,38 @@ function closedDays(s: Series, was: Occurrence | null, o: Occurrence, plan: Plan
 		.filter((x) => x.keyDate !== x.from);
 }
 
+/** Момент події 'YYYY-MM-DDTHH:MM'; без години — початок дня. */
+const momentOf = (o: Occurrence) => `${o.date}T${o.time ?? '00:00'}`;
+
+/**
+ * Продовжена серія не заходить у дні наступної: там дозу просить уже та. Лишаються дані порції й події keep
+ * (відкрита та та, що чекає).
+ */
+function endAtHandover(s: Series, keep: Slot[]): Series {
+	const day = s.continuedAt?.slice(0, 10);
+	if (!day || !s.rec || !daysFrom(s, day).length) return s;
+	const days = seriesDates(s, latest(day, ...[...keep, ...s.doses].map((x) => x.keyDate)));
+	const stays = (o: Occurrence) => !!o.dose || momentOf(o) < s.continuedAt! || keep.some((x) => sameSlot(x, o));
+	const portion = Array.from({ length: portions(s.times) }, (_, i) => i);
+	const inside = days.filter((d) => d >= day).flatMap((keyDate) => portion.flatMap((keyIdx) => find(s, { keyDate, keyIdx }) ?? []));
+	const last = latest(addDays(day, -1), ...inside.filter(stays).map((o) => o.keyDate));
+	let out = s;
+	if (daysFrom(s, addDays(last, 1)).length) out = { ...s, rec: { ...s.rec, end: { type: 'until', date: last } } };
+	for (const o of inside) if (o.keyDate <= last && !stays(o)) out = cancel(out, o);
+	return out;
+}
+
+/**
+ * Подію, яку людина сама поставила після моменту передачі, продовжена серія має попросити. Момент знімається,
+ * лише якщо інших неданих подій (others — та, що чекає) у ній немає: разом із наступною серією вони просили б двічі.
+ */
+function askAfterHandover(s: Series, own: Slot, others: boolean, now: LocalNow): Series {
+	const o = find(s, own);
+	if (!s.continuedAt || !o || o.dose || momentOf(o) < s.continuedAt || others) return s;
+	const planned = occurrences([s], now.date, s.continuedAt.slice(0, 10)).some((x) => !x.dose && !sameSlot(x, own) && !isDue(x, now) && momentOf(x) < s.continuedAt!);
+	return planned ? s : { ...s, continuedAt: null };
+}
+
 /** Дні, які поділ із перенесенням назад віддав новій серії, хоч їхні записи лишилися в старій. */
 type Gap = { given: Slot[]; waiting: Slot | null };
 
@@ -323,6 +355,9 @@ function rebuild(s: Series, o: Occurrence, f: SeriesInput, was: Occurrence | nul
 		if (!busy && find(next, slot)?.dose === null) next = cancel(next, slot);
 	}
 
+	if (plan.days !== 'same' || plan.endChanged || plan.times !== s.times) next = endAtHandover(next, [own, waited].filter((x) => x !== null));
+	if (own && (plan.dateChanged || !plan.ownTimeKept)) next = askAfterHandover(next, own, !!waited && !plan.ownWaited, now);
+
 	// Чекати може відкрита подія, якщо її перенесли, вона вже чекала або її час ще не минав.
 	const allowed: Slot[] = gap.waiting ? [{ keyDate: gap.waiting.keyDate, keyIdx: plan.hours[gap.waiting.keyIdx] }] : [];
 	if (own && !o.dose && (plan.dateChanged || plan.ownWaited || !isDue(o, now))) allowed.push(own);
@@ -334,8 +369,8 @@ function rebuild(s: Series, o: Occurrence, f: SeriesInput, was: Occurrence | nul
 
 const daysBefore = (s: Series, cut: string) => seriesDates(s, addDays(cut, -1));
 
-/** Серія, що закінчується напередодні cut, із записами до дня from; null, якщо показувати в ній нема чого. */
-function endBefore(s: Series, cut: string, from: string | null, now: LocalNow, superseded = false): Series | null {
+/** Серія, що закінчується напередодні cut, із записами до дня from; null, якщо показувати в ній нема чого. continuedAt — коли її продовжить інша. */
+function endBefore(s: Series, cut: string, from: string | null, now: LocalNow, continuedAt = s.continuedAt): Series | null {
 	const days = daysBefore(s, cut);
 	const doses = from ? s.doses.filter((d) => d.keyDate < from) : s.doses;
 	if (!doses.length && !days.some((d) => !s.activeFrom || d >= s.activeFrom)) return null;
@@ -347,9 +382,21 @@ function endBefore(s: Series, cut: string, from: string | null, now: LocalNow, s
 		...s,
 		rec: ended ? rec : { ...rec, end: { type: 'until', date: addDays(cut, -1) } },
 		overrides: s.overrides.filter((x) => x.keyDate < cut),
-		doses
+		doses,
+		continuedAt
 	};
-	return settle(old, was && !superseded ? [was] : [], now);
+	return settle(old, was ? [was] : [], now);
+}
+
+/** Момент, коли нова серія next перебирає графік: її перша подія. */
+function handoverTo(next: Series, stillWaits: boolean, now: LocalNow): string | null {
+	// Подію, що чекає в старій серії, не закривають раніші за неї події нової: лише наступна.
+	const takes = (o: Occurrence) => !o.orphan && !(stillWaits && isDue(o, now));
+	for (const window of WINDOWS) {
+		const first = occurrences([next], '2000-01-01', addDays(now.date, window)).find(takes);
+		if (first) return momentOf(first);
+	}
+	return null;
 }
 
 /** cut — день, перед яким закінчується стара серія. */
@@ -379,9 +426,11 @@ function editNext(s: Series, o: Occurrence, f: SeriesInput, cut: string, created
 
 	const inGap = (x: Slot) => x.keyDate >= cut && x.keyDate < o.keyDate;
 	const gap = { given: s.doses.filter(inGap), waiting: was && inGap(was) ? was : null };
-	const { id: _, ...next } = rebuild(tail, o, { ...f, rec }, was && was.keyDate >= o.keyDate ? was : null, now, gap);
-	// Нова подія, що вже чекає, заступає давнішу, як і в одній серії: два прохання про одну таблетку — подвійна доза.
-	const update = endBefore(s, cut, o.keyDate, now, !!pendingOf({ ...next, id: s.id }, now));
+	const tailNext = rebuild(tail, o, { ...f, rec }, was && was.keyDate >= o.keyDate ? was : null, now, gap);
+	// Від першої події нової серії стара вже не просить: два прохання про одну таблетку — подвійна доза.
+	const stillWaits = !!was && was.keyDate < cut && !pendingOf(tailNext, now);
+	const update = endBefore(s, cut, o.keyDate, now, handoverTo(tailNext, stillWaits, now) ?? s.continuedAt);
+	const { id: _, ...next } = tailNext;
 	return { update, insert: [{ ...next, createdAt }], remove: !update };
 }
 
@@ -406,7 +455,9 @@ function editOne(s: Series, o: Occurrence, change: { date: string; time: string 
 	const was = pendingOf(s, now);
 	const revives = change.date !== o.date || change.time !== o.time || !isDue(o, now);
 	const allowed = [...(was ? [was] : []), ...(revives ? [o] : [])];
-	return keep(settle(withOverride(s, o, { cancelled: false, ...change }), allowed, now));
+	let next = withOverride(s, o, { cancelled: false, ...change });
+	if (change.date !== o.date || change.time !== o.time) next = askAfterHandover(next, o, !!was && !sameSlot(was, o), now);
+	return keep(settle(next, allowed, now));
 }
 
 /** f.start — нова дата саме відкритої події o, а не початок серії. */
@@ -417,10 +468,9 @@ export function editSeries(s: Series, o: Occurrence, f: SeriesInput, scope: Scop
 		// Форма показує назву серії: незмінена не стирає власної назви події.
 		return editOne(s, o, { date: f.start, time: ownTime(s, o, f).time, title: f.title === s.title ? o.title : f.title, booked: o.booked }, now);
 	}
-	const createdAt = `${now.date}T${pad(Math.floor(now.min / 60))}:${pad(now.min % 60)}`;
 	// Дату перенесли назад: стара серія закінчується перед нею, щоб дні не подвоїлися.
 	const cut = f.start === o.date ? o.keyDate : earliest(o.keyDate, f.start);
-	return editNext(s, o, f, cut, createdAt, now);
+	return editNext(s, o, f, cut, clockOf(now), now);
 }
 
 /** Записи знищує лише видалення всієї серії. */

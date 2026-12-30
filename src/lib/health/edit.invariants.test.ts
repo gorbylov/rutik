@@ -53,6 +53,16 @@ const seen = (list: Series[], now: LocalNow) =>
 		.map((o) => JSON.stringify([face(o), o.dose && record(o.dose)]))
 		.sort();
 
+/** Жодної миті за наступні 60 днів обидві серії не просять разом. Чекання міняється лише в моменти подій. */
+function neverTwice(list: Series[], now: LocalNow) {
+	const events = list.flatMap((s) => occurrences([s], now.date, addDays(now.date, 60)));
+	const twice = [...new Set(events.map((o) => `${o.date}T${o.time ?? '00:00'}`))].filter((moment) => {
+		const then = at(moment);
+		return (then.date > now.date || then.min >= now.min) && waiting(list, then).length > 1;
+	});
+	expect(twice).toEqual([]);
+}
+
 test('форма відкривається з датою й годиною самої події', () => {
 	expect(rows.every(({ o }) => o)).toBe(true);
 });
@@ -66,6 +76,7 @@ describe.each(rows)('лише примітка: $name', ({ s, o, now }) => {
 		expect(waiting(list, now).map(face)).toEqual(waiting([s], now).map(face));
 		expect(list.at(-1)!.note).toBe('Після їжі');
 		expect(s).toEqual(copy);
+		neverTwice(list, now);
 	});
 });
 
@@ -131,6 +142,7 @@ describe.each(rows)('будь-яка зміна: $name', ({ s, o, now }) => {
 			const past = s.rec?.freq === 'day' && f.start < was.date;
 			if (!sameDay && !givenLater && !past) expect(!!p || later).toBe(true);
 		}
+		if (scope === 'next') neverTwice(list, now);
 		// Зсув уперед не просить дози раніше, ніж просив би без нього.
 		if (by === 'date' && !was && f.start > o.date && scope !== 'this' && !s.overrides.length) {
 			const first = nextUndone(list);

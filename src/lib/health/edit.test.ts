@@ -191,10 +191,11 @@ const oldAfter = (s: Series, keyDate: string, now = tuesday) => [
 ];
 
 test('a split does not wake an older missed event', () => {
-	for (const u of oldAfter(weekly(), '2026-12-23')) {
-		expect([u.activeFrom, pendingOf(u, tuesday)]).toEqual(['2026-12-16', null]);
-		expect(u.doses).toHaveLength(1);
-	}
+	const [split, deleted] = oldAfter(weekly(), '2026-12-23');
+	// Після «ця й наступні» стара серія вже не просить, тож ховати в ній нічого; після видалення пропущене гаситься.
+	expect([split.continuedAt, split.activeFrom, pendingOf(split, tuesday)]).toEqual(['2026-12-23T00:00', null, null]);
+	expect([deleted.continuedAt, deleted.activeFrom, pendingOf(deleted, tuesday)]).toEqual([null, '2026-12-16', null]);
+	for (const u of [split, deleted]) expect(u.doses).toHaveLength(1);
 });
 test('a split keeps the event that really was pending', () => {
 	for (const u of oldAfter(weekly(), '2026-12-30')) {
@@ -395,4 +396,62 @@ test('a dose recorded ahead moves with its event', () => {
 test('shift is not offered when a later event has already been given', () => {
 	const s = series({ start: '2026-10-09', doses: given('2026-10-09', '2026-11-09', '2026-12-09') });
 	expect(shiftOffer(s, occ(s, '2026-11-09'), '2026-11-12')).toBeNull();
+});
+
+// ——— Серія, яку продовжує інша ———
+
+/** Хто просить у цю мить: [стара, нова]. */
+const both = (c: Change, moment: string) => result(c).map((s) => pendingOf(s, at(moment))?.date ?? null);
+
+test('next: the overdue event waits until the new series starts, then only the new one asks', () => {
+	const s = weekly(), c = edit(s, occ(s, '2026-12-30'), { note: 'інше' }, 'next', tuesday);
+	expect([c.update!.continuedAt, c.insert[0].continuedAt]).toEqual(['2026-12-30T00:00', null]);
+	expect([both(c, '2026-12-29T23:59'), both(c, '2026-12-30T00:00')]).toEqual([['2026-12-23', null], [null, '2026-12-30']]);
+});
+test('next: the evening dose can still be recorded after midnight', () => {
+	const s = series({ start: '2026-12-28', times: ['22:30'], rec: rec({ freq: 'day' }), doses: given('2026-12-28') });
+	const c = edit(s, occ(s, '2026-12-30'), { times: ['08:00'] }, 'next', tuesday);
+	expect(c.update!.continuedAt).toBe('2026-12-30T08:00');
+	expect([both(c, '2026-12-30T00:15'), both(c, '2026-12-30T08:00')]).toEqual([['2026-12-29', null], [null, '2026-12-30']]);
+});
+test('next: a booked first event takes over at its real date and hour', () => {
+	const s = weekly({ overrides: [over('2026-12-30', { date: '2027-01-02', time: '10:00', booked: true })] });
+	expect(edit(s, occ(s, '2026-12-30'), { note: 'інше' }, 'next', tuesday).update!.continuedAt).toBe('2027-01-02T10:00');
+});
+test('next: an overdue event moved past the given opened one keeps waiting', () => {
+	const s = weekly({ doses: given('2026-12-09', '2026-12-23'), overrides: [over('2026-12-16', { date: '2026-12-28' })] });
+	const c = edit(s, occ(s, '2026-12-23'), { note: 'інше' }, 'next', tuesday);
+	expect(c.update!.continuedAt).toBe('2026-12-30T00:00');
+	expect([both(c, '2026-12-29T09:00'), both(c, '2026-12-30T09:00')]).toEqual([['2026-12-28', null], [null, '2026-12-30']]);
+});
+test('shiftNext and a second split hand over in turn; delete does not', () => {
+	const s = series({ start: '2026-11-26', doses: [dose('2026-12-26', { givenDate: '2026-12-30' })] });
+	const c = shiftNext(s, occ(s, '2026-12-26'), '2026-12-30', now)!;
+	expect([c.update!.continuedAt, c.insert[0].continuedAt]).toEqual(['2027-01-30T00:00', null]);
+	const w = weekly(), first = edit(w, occ(w, '2027-01-20'), { note: 'інше' }, 'next', tuesday).update!;
+	const second = edit(first, occ(first, '2027-01-06'), { note: 'ще інше' }, 'next', tuesday);
+	expect([second.update!.continuedAt, second.insert[0].continuedAt]).toEqual(['2027-01-06T00:00', '2027-01-20T00:00']);
+	expect(deleteFrom(w, occ(w, '2026-12-30'), 'next', tuesday).update!.continuedAt).toBeNull();
+	expect(deleteFrom(first, occ(first, '2027-01-06'), 'next', tuesday).update!.continuedAt).toBe('2027-01-20T00:00');
+});
+test('all on a continued series does not enter the days of the next one', () => {
+	const w = weekly(), old = edit(w, occ(w, '2027-01-06'), { note: 'інше' }, 'next', tuesday).update!;
+	const o = occ(old, '2026-12-30');
+	expect(edit(old, o, { note: 'ще інше' }, 'all', tuesday).update).toEqual({ ...old, note: 'ще інше' });
+	const u = edit(old, o, { rec: rec({ freq: 'week', weekdays: [2] }) }, 'all', tuesday).update!;
+	expect([u.continuedAt, upcoming([u])]).toEqual(['2027-01-06T00:00', ['2026-12-30']]);
+	expect(pendingOf(u, tuesday)?.date).toBe('2026-12-23');
+	// Зсув на два тижні: прострочена чекає далі до того самого моменту.
+	const later = edit(old, occ(old, '2026-12-16'), { start: '2026-12-30' }, 'all', tuesday).update!;
+	expect([later.continuedAt, pendingOf(later, tuesday)?.date, pendingOf(later, at('2027-01-06T00:00'))]).toEqual(['2027-01-06T00:00', '2026-12-23', null]);
+});
+test('the last event of a continued series, moved past the handover by hand, still asks', () => {
+	const w = weekly(), old = edit(w, occ(w, '2026-12-30'), { note: 'інше' }, 'next', tuesday).update!;
+	const o = occ(old, '2026-12-23');
+	for (const c of [bookVisit(old, o, '2027-01-02', '10:00', tuesday), edit(old, o, { start: '2027-01-02' }, 'this', tuesday), edit(old, o, { start: '2027-01-02', rec: rec({ freq: 'week', weekdays: [5] }) }, 'all', tuesday)]) {
+		expect([asks(c, tuesday), asks(c, at('2027-01-01T09:00')), asks(c, at('2027-01-02T10:00'))]).toEqual([[], [], ['2027-01-02']]);
+	}
+	// Інша подія старої серії ще попереду: графіки не мають просити разом, тож момент лишається.
+	const planned = edit(w, occ(w, '2027-01-06'), { note: 'інше' }, 'next', tuesday).update!;
+	expect(bookVisit(planned, occ(planned, '2026-12-23'), '2027-01-08', '10:00', tuesday).update!.continuedAt).toBe('2027-01-06T00:00');
 });

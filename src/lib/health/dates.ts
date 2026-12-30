@@ -12,6 +12,9 @@ export function localNow(ts: Date, tz: string): LocalNow {
 	return { date: `${p.y}-${pad(p.m)}-${pad(p.d)}`, min: p.h * 60 + p.min };
 }
 
+/** Мить як 'YYYY-MM-DDTHH:MM'; такі рядки можна порівнювати. */
+export const clockOf = (now: LocalNow) => `${now.date}T${pad(Math.floor(now.min / 60))}:${pad(now.min % 60)}`;
+
 /** n місяців уперед; якщо числа в місяці немає — останній день. */
 export function addMonths(date: string, n: number): string {
 	const [y, m, d] = date.split('-').map(Number);

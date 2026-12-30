@@ -651,6 +651,12 @@ test('after downtime an old reminder is skipped', async () => {
 
 ### Task 6: Дії й сторінка на сервері
 
+**Уточнення після Task 1–5 (діють замість тексту нижче, де розходяться):**
+- `EventView.form = openedForm(s, o)`; `EventView` має ще `ownTime: string | null` (o.time) і `firstDay: boolean` (o — перша видима подія серії).
+- `healthEdit`: `parseSeries(raw, openedForm(s, o))`, де серія прочитана з бази всередині тієї самої зміни; `scope 'this'` без `thisAllowed` → 400. Функції `editSeries`, `deleteFrom`, `bookVisit`, `shiftNext` отримують `now: LocalNow`.
+- Ключ перевіряти до будь-якого пошуку: `seriesId` — ціле 1…2147483647, `keyDate` — `isDate`, `keyIdx` — 0…3. `findOccurrence` з хибною датою не завершується.
+- Найближчі дати брати з `occurrences`, не з `Series.start`.
+
 **Files:**
 - Create: `src/lib/server/health/actions.ts`, `src/routes/health/+page.server.ts`
 - Modify: `src/routes/+page.server.ts`
@@ -761,6 +767,11 @@ test('home carries the health chip and its event', async () => {
 ---
 
 ### Task 7: Екран «Здоров'я»
+
+**Уточнення після Task 3 (діють замість тексту нижче, де розходяться):**
+- «Лише ця подія» показувати, коли `thisAllowed(series, o, f)`; компонент має серію лише як `EventView`, тож умову рахувати з `form` (`movedRec`, `sameRule`, решта полів і чужі години без змін) чистою функцією у `form.ts` з тестом.
+- Видалення: «Усі події» і видалення неповторюваної події знищують записи «дано» — шторка попереджає. «Ця й усі наступні» записів не видаляє.
+- `movedRec` міняє й один із кількох днів тижня.
 
 **Files:**
 - Create: `src/routes/health/+page.svelte`, `src/lib/components/HealthRow.svelte`, `src/lib/components/HealthSheets.svelte`, `src/lib/components/HealthForm.svelte`, `src/lib/health/form.ts`

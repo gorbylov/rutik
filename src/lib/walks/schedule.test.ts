@@ -46,5 +46,5 @@ test('turnOf: today, tomorrow and the week boundary', () => {
 	expect(turnOf(cells, people, 1, { slot: 2, dogDate: '2026-12-11' }, '2026-12-11')).toEqual({ name: 'Юра', mine: true, when: 'Вечір' });
 	// Неділя 2026-12-13, усе зроблено: наступна — ранок понеділка.
 	expect(turnOf(cells, people, 3, { slot: 0, dogDate: '2026-12-14' }, '2026-12-13')).toEqual({ name: 'Світлана', mine: true, when: 'Завтра, ранок' });
-	expect(turnOf([], people, 1, { slot: 0, dogDate: '2026-12-14' }, '2026-12-13')).toBeNull();
+	expect(turnOf([], people, 1, { slot: 0, dogDate: '2026-12-14' }, '2026-12-13')).toEqual({ name: null, mine: false, when: 'Завтра, ранок' });
 });

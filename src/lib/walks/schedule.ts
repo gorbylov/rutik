@@ -47,14 +47,13 @@ export function whoOf(
 	return person ? { name: person.name, mine: person.id === meId } : null;
 }
 
-/** Чия наступна прогулянка. when: 'Ранок' | 'Обід' | 'Вечір', а якщо next.dogDate не сьогодні — 'Завтра, ранок' тощо. */
+/** Чия наступна прогулянка; name: null — черга нічия. when: 'Ранок' | 'Обід' | 'Вечір', а якщо next.dogDate не сьогодні — 'Завтра, ранок' тощо. */
 export function turnOf(
 	cells: ScheduleCell[], people: Person[], meId: number,
 	next: { slot: Slot; dogDate: string }, today: string
-): { name: string; mine: boolean; when: string } | null {
+): { name: string | null; mine: boolean; when: string } {
 	const who = whoOf(cells, people, meId, weekdayOf(next.dogDate), next.slot);
-	if (!who) return null;
 	const label = SLOT_LABELS[next.slot];
 	const when = next.dogDate === today ? label[0].toUpperCase() + label.slice(1) : `Завтра, ${label}`;
-	return { ...who, when };
+	return { name: who?.name ?? null, mine: who?.mine ?? false, when };
 }

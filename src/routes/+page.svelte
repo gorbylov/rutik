@@ -1,13 +1,15 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
+	import { enhance, type SubmitFunction } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import logo from '#lib/assets/rutik-round.webp';
 	import { submitOutcome } from '#lib/client/addForm.ts';
 	import { doubleTap } from '#lib/client/doubleTap.ts';
+	import { healthReply } from '#lib/client/healthReply.ts';
 	import { refreshWhenReachable } from '#lib/client/refresh.ts';
 	import AccidentSheet from '#lib/components/AccidentSheet.svelte';
 	import DayCells from '#lib/components/DayCells.svelte';
 	import EditSheet from '#lib/components/EditSheet.svelte';
+	import HealthSheets, { type HealthTarget } from '#lib/components/HealthSheets.svelte';
 	import HomeSwitch from '#lib/components/HomeSwitch.svelte';
 	import PersonBadge from '#lib/components/PersonBadge.svelte';
 	import PlacePicker from '#lib/components/PlacePicker.svelte';
@@ -23,6 +25,8 @@
 	// «Вдома» зазвичай одна калюжа.
 	const HOME_PEE = 1;
 	const HOME_POO = 0;
+	const NOTICE_MS = 3500;
+	const UNDO_MS = 7000;
 
 	let { data }: PageProps = $props();
 
@@ -36,7 +40,9 @@
 	let editingAccident: AccidentView | null = $state(null);
 	let freshAccidentId: number | null = $state(null);
 	let now = $state(Date.now());
-	let notice: { text: string; error: boolean } | null = $state(null);
+	let healthTarget: HealthTarget = $state.raw(null);
+	let undoing = $state(false);
+	let notice: { text: string; error: boolean; undoId: string | null } | null = $state.raw(null);
 	let freshId: number | null = $state(null);
 	let busy = $state(false);
 	let recordButton: HTMLButtonElement | undefined = $state();
@@ -49,6 +55,14 @@
 
 	// Запис неможливий: іде запит або в режимі «вдома» обидва лічильники на нулі.
 	const blocked = $derived(busy || (home && pee + poo === 0));
+	// Позначка «Здоров'я»: хвіст «: прострочено» лишається видимим, обрізається довга назва.
+	const chip = $derived.by(() => {
+		const { chip } = data.health;
+		if (!chip) return null;
+		const colon = chip.text.lastIndexOf(': ');
+		const cut = colon < 0 ? chip.text.length : colon;
+		return { ...chip, head: chip.text.slice(0, cut), tail: chip.text.slice(cut) };
+	});
 	const late = $derived(now > Date.parse(data.nextAt));
 	const sincePee = $derived(data.lastPeeAt ? sinceText(now - Date.parse(data.lastPeeAt)) : null);
 
@@ -80,11 +94,28 @@
 		}
 	}
 
-	function show(text: string, error = false) {
-		notice = { text, error };
+	function show(text: string, error = false, undoId: string | null = null) {
+		notice = { text, error, undoId };
 		clearTimeout(noticeTimer);
-		noticeTimer = setTimeout(() => (notice = null), 3500);
+		noticeTimer = setTimeout(() => (notice = null), undoId ? UNDO_MS : NOTICE_MS);
 	}
+
+	const undo: SubmitFunction = ({ cancel, formData }) => {
+		if (undoing) return cancel();
+		undoing = true;
+		return async ({ result, update }) => {
+			try {
+				if (result.type === 'redirect') return await update();
+				const reply = healthReply(result);
+				if (reply.ok) notice = null;
+				// Збій зв'язку: скасувати ще можна.
+				else show(reply.message, true, reply.stale ? null : String(formData.get('undoId')));
+				if (reply.ok || reply.stale) await invalidateAll();
+			} finally {
+				undoing = false;
+			}
+		};
+	};
 
 	// Спершу перевіряємо, чи сервер відповідає: невдале оновлення даних замінило б застосунок сторінкою помилки.
 	function reload() {
@@ -103,7 +134,7 @@
 		const refresh = () => {
 			if (document.visibilityState !== 'visible') return;
 			now = Date.now();
-			if (!editing && !editingAccident && !playing) reload();
+			if (!editing && !editingAccident && !healthTarget && !playing) reload();
 		};
 		const timer = setInterval(refresh, 30_000);
 		document.addEventListener('visibilitychange', refresh);
@@ -135,15 +166,14 @@
 		{/if}
 	</section>
 
-	{#if data.turn}
-		<div class="turn" class:is-mine={data.turn.mine && !late} class:is-late={late} role="status">
-			<PersonBadge name={data.turn.name} mine={data.turn.mine} ground={!data.turn.mine} />
-			<div class="turn-text">
-				<div class="caption muted">{data.turn.when}, {late ? 'вже час' : `≈ ${data.turn.time}`}</div>
-				<div class="action who">{data.turn.mine ? 'Твоя черга гуляти' : `Гуляє ${data.turn.name}`}</div>
-			</div>
-		</div>
-	{/if}
+	<a class="turn" class:is-mine={data.turn.mine && !late} class:is-late={late} href="/schedule">
+		{#if data.turn.name}<PersonBadge name={data.turn.name} mine={data.turn.mine} ground={!data.turn.mine} />{/if}
+		<span class="turn-text" role="status">
+			<span class="caption muted">{data.turn.when}, {late ? 'вже час' : `≈ ${data.turn.time}`}</span>
+			<span class="action who">{data.turn.mine ? 'Твоя черга гуляти' : data.turn.name ? `Гуляє ${data.turn.name}` : 'Черга не призначена'}</span>
+		</span>
+		<span class="label to">Графік</span>
+	</a>
 
 	<p class="title" class:late>
 		{#if sincePee}
@@ -154,7 +184,21 @@
 	</p>
 
 	<section>
-		<h2 class="label muted">Сьогодні {data.walkCount} з 3</h2>
+		<div class="day-head">
+			<h2 class="label muted">Сьогодні {data.walkCount} з 3</h2>
+			{#if chip}
+				{#if chip.key && data.health.event}
+					{@const event = data.health.event}
+					<button type="button" class="chip label {chip.tone}" onclick={() => (healthTarget = { mode: 'event', event })}>
+						<span class="chip-head">{chip.head}</span><span class="chip-tail">{chip.tail}</span>
+					</button>
+				{:else}
+					<a class="chip label {chip.tone}" href="/health">
+						<span class="chip-head">{chip.head}</span><span class="chip-tail">{chip.tail}</span>
+					</a>
+				{/if}
+			{/if}
+		</div>
 		<DayCells cells={data.cells} {now} {freshId} onedit={(w) => (editing = w)} />
 		{#if data.accidents.length}
 			<div class="homes">
@@ -219,11 +263,20 @@
 
 <EditSheet bind:walk={editing} maxLocalInput={data.maxLocalInput} />
 <AccidentSheet bind:accident={editingAccident} maxLocalInput={data.maxLocalInput} />
+<HealthSheets bind:target={healthTarget} today={data.health.today} ondone={(text, undoId, error) => show(text, error, undoId)} />
 
 {#if playing && Game}<Game onclose={closeGame} />{/if}
 
 {#if notice}
-	<div class="toast body" class:is-error={notice.error} role="status">{notice.text}</div>
+	<div class="toast body" class:is-error={notice.error}>
+		<span role={notice.error ? 'alert' : 'status'}>{notice.text}</span>
+		{#if notice.undoId}
+			<form method="POST" action="?/healthUndo" use:enhance={undo}>
+				<input type="hidden" name="undoId" value={notice.undoId} />
+				<button class="link" disabled={undoing}>Скасувати</button>
+			</form>
+		{/if}
+	</div>
 {/if}
 
 <style>
@@ -246,12 +299,25 @@
 	.home-chip.fresh { animation: appear 150ms ease-out; }
 	@keyframes appear { from { opacity: 0; transform: translateY(-4px); } }
 	@media (prefers-reduced-motion: reduce) { .face, .home-chip.fresh { animation: none; } }
-	.turn { display: flex; align-items: center; gap: var(--space-3); background: var(--surface); border-radius: var(--radius-md); padding: var(--space-1) var(--space-3); }
+	.turn { display: flex; align-items: center; gap: var(--space-3); background: var(--surface); border-radius: var(--radius-md); padding: var(--space-1) var(--space-3); color: inherit; text-decoration: none; }
+	.turn:active { background: var(--line); }
 	.turn.is-mine { background: none; border: 2px solid var(--ink); padding: calc(var(--space-1) - 2px) calc(var(--space-3) - 2px); }
 	.turn.is-late { border: 2px solid var(--late); padding: calc(var(--space-1) - 2px) calc(var(--space-3) - 2px); }
 	.turn.is-late .who { color: var(--late); }
-	.turn-text { min-width: 0; }
-	.turn-text > div { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.turn-text { flex: 1; min-width: 0; }
+	.turn-text > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.to { flex: none; color: var(--leaf); text-decoration: underline; text-underline-offset: 3px; }
+	.day-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); }
+	.day-head h2 { flex: none; }
+	/* Видима висота 36px, зона дотику 48px. */
+	.chip { position: relative; display: inline-flex; align-items: center; min-width: 0; min-height: 36px; padding: 0 var(--space-3); border-radius: var(--radius-pill); border: 2px solid var(--ink); background: none; color: var(--ink); text-decoration: none; white-space: nowrap; cursor: pointer; }
+	.chip::before { content: ''; position: absolute; inset: -8px 0; }
+	.chip:active { background: var(--line); }
+	.chip.late { border-color: var(--late); }
+	.chip.done { border-color: var(--leaf); color: var(--leaf); }
+	.chip-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	/* pre: пробіл після двокрапки на початку хвоста не згортається. */
+	.chip-tail { flex: none; white-space: pre; }
 	.brand { display: flex; align-items: center; gap: var(--space-3); }
 	.logo-round { width: 72px; height: 72px; flex: none; border-radius: 50%; overflow: hidden; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 	.logo-round img { display: block; width: 100%; height: 100%; }
@@ -260,6 +326,6 @@
 	.hero .time { margin: var(--space-2) 0; }
 	.hero .none { margin-top: var(--space-2); }
 	/* Сповіщення вгорі: внизу воно закривало б кнопку запису. */
-	.toast { position: fixed; z-index: 10; left: 50%; top: calc(env(safe-area-inset-top) + var(--space-2)); transform: translateX(-50%); width: calc(100% - 2 * var(--space-4)); max-width: calc(480px - 2 * var(--space-4)); background: var(--surface); border: 2px solid var(--leaf); color: var(--leaf); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); }
+	.toast { position: fixed; z-index: 10; left: 50%; top: calc(env(safe-area-inset-top) + var(--space-2)); transform: translateX(-50%); width: calc(100% - 2 * var(--space-4)); max-width: calc(480px - 2 * var(--space-4)); display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); min-height: 52px; background: var(--surface); border: 2px solid var(--leaf); color: var(--leaf); border-radius: var(--radius-md); padding: var(--space-1) var(--space-4); }
 	.toast.is-error { border-color: var(--danger); color: var(--danger); }
 </style>

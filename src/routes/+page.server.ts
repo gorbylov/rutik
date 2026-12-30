@@ -65,7 +65,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 		accidents: accidents.map((a) => toAccidentView(a, s)),
 		lastPeeAt: peeAt?.toISOString() ?? null,
 		nextAt: next.at.toISOString(),
-		turn: turn && { ...turn, time: fmtTime(next.at, s.tz) },
+		turn: { ...turn, time: fmtTime(next.at, s.tz) },
 		// Форма запису відкривається зі звичним числом пісів для поточного часу доби.
 		defaultPee: DEFAULT_PEE_BY_SLOT[slotOf(now, s)],
 		maxLocalInput: toLocalInput(now, s.tz),

@@ -1,20 +1,23 @@
 <script lang="ts">
-	// Кнопка-аватар і меню профілю: «Графік», «Сам удома», «Історія» та «Вийти».
+	// Кнопка-аватар і меню профілю: «Здоров’я», «Сам удома», «Історія» та «Вийти».
 	import type { SessionUser } from '#lib/server/auth/session.ts';
 	import Sheet from './Sheet.svelte';
 
 	let { user }: { user: SessionUser } = $props();
 	let open = $state(false);
 	let photoFailed = $state(false);
-	// Позначка «нове», поки розділ «Сам удома» не відкривали; на сервері localStorage немає.
-	let fresh = $state(false);
+	// Позначки «нове», поки розділ не відкривали; на сервері localStorage немає.
+	let freshHealth = $state(false);
+	let freshAlone = $state(false);
 	$effect(() => {
 		try {
-			fresh = localStorage.getItem('rutik:alone-seen') === null;
+			freshHealth = localStorage.getItem('rutik:health-seen') === null;
+			freshAlone = localStorage.getItem('rutik:alone-seen') === null;
 		} catch {
-			fresh = false;
+			freshHealth = freshAlone = false;
 		}
 	});
+	const fresh = $derived(freshHealth || freshAlone);
 </script>
 
 <button type="button" class="avatar action" class:has-new={fresh} aria-label="Акаунт: {user.displayName}{fresh ? ', є нове' : ''}" onclick={() => (open = true)}>
@@ -28,9 +31,11 @@
 
 <Sheet bind:open label="Меню профілю">
 	<div class="action">{user.displayName}</div>
-	<a class="btn btn-block action" href="/schedule" onclick={() => (open = false)}>Графік</a>
+	<a class="btn btn-block action" href="/health" onclick={() => (open = false)}>
+		Здоров’я{#if freshHealth}<span class="new-tag">нове</span>{/if}
+	</a>
 	<a class="btn btn-block action alone" href="/alone" onclick={() => (open = false)}>
-		<img src="/home-alone.png" alt="" width="36" height="36" />Сам удома{#if fresh}<span class="new-tag">нове</span>{/if}
+		<img src="/home-alone.png" alt="" width="36" height="36" />Сам удома{#if freshAlone}<span class="new-tag">нове</span>{/if}
 	</a>
 	<a class="btn btn-block action" href="/history" onclick={() => (open = false)}>Історія</a>
 	<form method="POST" action="/logout">

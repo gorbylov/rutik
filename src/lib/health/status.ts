@@ -24,7 +24,7 @@ const ALL_DAY_NOTIFY_TIME = '09:00';
 
 const toMin = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 /** Скільки хвилин тому настав момент; від'ємне, якщо він попереду. */
-const minutesSince = (date: string, time: string, now: LocalNow) => daysBetween(date, now.date) * DAY_MIN + now.min - toMin(time);
+export const minutesSince = (date: string, time: string, now: LocalNow) => daysBetween(date, now.date) * DAY_MIN + now.min - toMin(time);
 const overdue = (o: Occurrence, now: LocalNow) => minutesSince(o.date, o.time ?? '00:00', now);
 /** Чи час події вже настав. */
 export const isDue = (o: Occurrence, now: LocalNow) => overdue(o, now) >= 0;
@@ -35,7 +35,7 @@ const keyOf = ({ seriesId, keyDate, keyIdx }: Key): Key => ({ seriesId, keyDate,
  * Пізнішу подію записали вже після дати o: друга порція була б подвійною.
  * Лише коли на день одна порція: вечірня, позначена заздалегідь, не закриває ранкову.
  */
-function coveredByLater(s: Series, o: Occurrence): boolean {
+export function coveredByLater(s: Series, o: Occurrence): boolean {
 	if (s.times.length > 1) return false;
 	return s.doses.some((d) => {
 		if (d.givenDate < o.date) return false;

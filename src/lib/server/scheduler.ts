@@ -1,11 +1,14 @@
-// Нагадування: раз на хвилину перевіряємо, чи прогулянка запізнюється.
+// Нагадування: раз на хвилину перевіряємо, чи прогулянка запізнюється і чи час нагадати про таблетки й вакцини.
 import cron from 'node-cron';
+import { localNow } from '../health/dates';
+import { dueReminders } from '../health/reminders';
 import { decideReminder } from '../walks/forecast';
 import { slackReminderText } from '../walks/format';
 import { weekdayOf } from '../walks/schedule';
 import type { Slot } from '../walks/types';
 import { addDays, dogDate } from '../walks/time';
 import { config } from './config';
+import { listSeries, markHealthReminder } from './health/repo';
 import { scheduleOwner } from './schedule/repo';
 import { sendSlack } from './slack';
 import { markReminderSent, recentWalks, sentReminderKeys } from './walks/repo';
@@ -35,6 +38,29 @@ export async function reminderTick(now: Date): Promise<'none' | 'sent' | 'silenc
 	return 'sent';
 }
 
+const logError = (what: string, e: unknown) => console.error(`Нагадування: ${what}:`, e instanceof Error ? e.message : e);
+
+/** Повертає, скільки повідомлень надіслано. Збій однієї серії чи повідомлення не зупиняє решту. */
+export async function healthTick(now: Date): Promise<number> {
+	const local = localNow(now, config.settings.tz);
+	let count = 0;
+	for (const s of await listSeries()) {
+		try {
+			for (const r of dueReminders([s], local)) {
+				try {
+					// Спершу позначка: якщо Slack недоступний, наступний тик не повторює нагадування.
+					if ((await markHealthReminder(r, now)) && (await sendSlack(r.text))) count++;
+				} catch (e) {
+					logError(`не вдалося надіслати про серію ${s.id}`, e);
+				}
+			}
+		} catch (e) {
+			logError(`не вдалося перевірити серію ${s.id}`, e);
+		}
+	}
+	return count;
+}
+
 const FLAG = Symbol.for('rutik.scheduler');
 
 /** Запускає перевірку щохвилини. Повторний виклик (перезавантаження модулів у розробці) нічого не робить. */
@@ -46,10 +72,19 @@ export function startScheduler(): void {
 	cron.schedule('* * * * *', async () => {
 		if (running) return;
 		running = true;
+		const now = new Date();
 		try {
-			await reminderTick(new Date());
-		} catch (e) {
-			console.error('Нагадування: перевірка не вдалася:', e instanceof Error ? e.message : e);
+			// Окремі try: збій однієї перевірки не зупиняє другу.
+			try {
+				await reminderTick(now);
+			} catch (e) {
+				logError('перевірка прогулянок не вдалася', e);
+			}
+			try {
+				await healthTick(now);
+			} catch (e) {
+				logError('перевірка здоров’я не вдалася', e);
+			}
 		} finally {
 			running = false;
 		}

@@ -475,7 +475,7 @@ export function remember(e: Omit<UndoEntry, 'at'>, now: Date): string; // вип
 export function take(undoId: string, now: Date): UndoEntry | null;      // не старший за 60 с, видається один раз
 ```
 
-Таблиці за розділом «Дані» специфікації: `health_items`, `health_overrides`, `health_doses`, `health_reminders_sent`. Обмеження: `kind in ('pill','vaccine')`, `key_idx between 0 and 3`; усі `item_id` — `on delete cascade`; `health_doses.user_id → users.id`. `due_at` — text (`YYYY-MM-DDTHH:MM`).
+Таблиці за розділом «Дані» специфікації: `health_items`, `health_overrides`, `health_doses`, `health_reminders_sent`. Крім названого там, `health_items.continued_at` text null (`Series.continuedAt`). Обмеження: `kind in ('pill','vaccine')`, `key_idx between 0 and 3`; усі `item_id` — `on delete cascade`; `health_doses.user_id → users.id`. `due_at` — text (`YYYY-MM-DDTHH:MM`).
 
 - [ ] **Step 1: Написати тести, що падають**
 
@@ -487,7 +487,7 @@ const give = (k: Key, userId: number, now = NOW) => giveDose(k, { userId, givenD
 
 test('a created series round-trips with the local creation time', async () => {
 	const { id } = await createSeries(tick, NOW);
-	expect(await listSeries()).toEqual([{ ...tick, id, activeFrom: null, createdAt: '2026-12-30T09:00', overrides: [], doses: [] }]);
+	expect(await listSeries()).toEqual([{ ...tick, id, activeFrom: null, continuedAt: null, createdAt: '2026-12-30T09:00', overrides: [], doses: [] }]);
 });
 test('two people at once: one dose, the other learns who gave it', async () => {
 	const { id } = await createSeries(tick, NOW);

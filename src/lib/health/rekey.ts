@@ -65,9 +65,9 @@ export function placeDoses(doses: Dose[], live: number, target: (d: Dose) => Slo
 	return doses.map((d) => ({ ...d, ...placed.get(d)! }));
 }
 
-/** Замінює виняток із тим самим ключем. */
+/** Замінює виняток із тим самим ключем. Ключ — завжди slot, навіть якщо change скопійовано з іншого винятку. */
 export function withOverride(s: Series, slot: Slot, change: Omit<Override, 'keyDate' | 'keyIdx'>): Series {
-	return { ...s, overrides: [...s.overrides.filter((x) => !sameSlot(x, slot)), { keyDate: slot.keyDate, keyIdx: slot.keyIdx, ...change }] };
+	return { ...s, overrides: [...s.overrides.filter((x) => !sameSlot(x, slot)), { ...change, keyDate: slot.keyDate, keyIdx: slot.keyIdx }] };
 }
 
 export const cancel = (s: Series, slot: Slot): Series =>
@@ -94,12 +94,13 @@ export function settle(s: Series, allowed: Slot[], now: LocalNow): Series {
 
 /**
  * Те саме, але подія, що чекала (was), має лишитися: якщо новий графік відсунув її вперед або загубив серед інших,
- * вона чекає далі зі своєю датою під новим ключем. Порція, перенесена на пізніше сьогодні, на місці й так.
+ * вона чекає далі зі своєю датою під новим ключем. Сьогоднішня порція, перенесена на пізніше сьогодні, на місці й так.
  */
 export function settleKeeping(s: Series, allowed: Slot[], was: Occurrence, slot: Slot, now: LocalNow): Series {
 	const out = settle(s, [...allowed, slot], now);
 	const kept = find(out, slot);
-	if (pendingOf(out, now) || (kept && !kept.dose && kept.date <= now.date && !isDue(kept, now))) return out;
+	const today = was.date === now.date || (s.rec?.freq === 'day' && s.rec.n === 1);
+	if (pendingOf(out, now) || (today && kept && !kept.dose && kept.date <= now.date && !isDue(kept, now))) return out;
 	const { date, time, booked } = was;
 	const title = s.overrides.find((x) => sameSlot(x, slot))?.title ?? '';
 	const pinned = settle(withOverride(s, slot, { cancelled: false, date, time, title, booked }), [...allowed, slot], now);

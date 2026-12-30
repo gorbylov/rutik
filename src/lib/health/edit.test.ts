@@ -455,3 +455,61 @@ test('the last event of a continued series, moved past the handover by hand, sti
 	const planned = edit(w, occ(w, '2027-01-06'), { note: 'інше' }, 'next', tuesday).update!;
 	expect(bookVisit(planned, occ(planned, '2026-12-23'), '2027-01-08', '10:00', tuesday).update!.continuedAt).toBe('2027-01-06T00:00');
 });
+
+// ——— Винятки подій, яких не відкривали ———
+
+const faces = (c: Change, from: string, to: string) => occurrences(result(c), from, to).filter((o) => !o.dose).map((o) => [o.date.slice(5), o.time, o.booked ? 'візит' : ''].filter(Boolean).join(' '));
+const evening = (p: Partial<Override>, times = ['08:00', '20:00']) =>
+	series({ start: '2026-12-30', times, rec: rec({ freq: 'day' }), overrides: [over('2026-12-31', { keyIdx: times.length - 1, time: '20:00', ...p })] });
+
+test.each(['all', 'next'] as const)('N1, %s: an unopened moved, deleted or booked event survives new hours', (scope) => {
+	const run = (s: Series, times: string[]) => faces(edit(s, occ(s, '2026-12-30'), { times }, scope), '2026-12-31', '2026-12-31');
+	expect(run(evening({ time: '21:30' }), ['06:00', '08:00', '20:00'])).toEqual(['12-31 06:00', '12-31 08:00', '12-31 21:30']);
+	expect(run(evening({ cancelled: true }), ['06:00', '08:00', '20:00'])).toEqual(['12-31 06:00', '12-31 08:00']);
+	expect(run(evening({ time: '21:30' }, ['08:00', '14:00', '20:00']), ['08:00', '20:00'])).toEqual(['12-31 08:00', '12-31 21:30']);
+	const w = series({ start: '2026-12-30', times: ['20:00'], rec: rec({ freq: 'week', weekdays: [2] }), overrides: [over('2027-01-06', { date: '2027-01-08', time: '10:00', booked: true })] });
+	expect(faces(edit(w, occ(w, '2026-12-30'), { times: ['12:00', '20:00'] }, scope), '2027-01-01', '2027-01-10')).toEqual(['01-06 12:00', '01-08 10:00 візит']);
+});
+test('N1: an unopened moved, deleted or booked event survives a date shift', () => {
+	const v = series({ kind: 'vaccine', start: '2026-11-26', overrides: [over('2026-12-26', { date: '2027-01-05', time: '10:00', booked: true })], doses: given('2026-11-26') });
+	expect(faces(edit(v, occ(v, '2027-01-26'), { start: '2027-01-28' }, 'all'), '2026-12-01', '2027-02-28')).toEqual(['01-05 10:00 візит', '01-28', '02-28']);
+	const w = series({ start: '2027-01-06', rec: rec({ freq: 'week', weekdays: [2] }), overrides: [over('2027-01-13', { date: '2027-01-15', time: '10:00', booked: true }), over('2027-01-20', { cancelled: true })] });
+	for (const scope of ['all', 'next'] as const) {
+		expect(faces(edit(w, occ(w, '2027-01-06'), { start: '2027-01-07' }, scope), '2027-01-01', '2027-01-31')).toEqual(['01-07', '01-15 10:00 візит', '01-28']);
+	}
+	// Видалений сьогодні день не повертається завтра.
+	const gone = series({ start: '2026-12-23', rec: rec({ freq: 'week', weekdays: [2] }), overrides: [over('2026-12-30', { cancelled: true })], doses: given('2026-12-23') });
+	expect(faces(edit(gone, occ(gone, '2027-01-06'), { start: '2027-01-07' }, 'all'), '2026-12-24', '2027-01-10')).toEqual(['01-07']);
+});
+test.each([[['08:00']], [['07:00']], [['21:00']], [[]]])('N2: the missed morning event left alone with hours %j takes over the waiting', (times) => {
+	const day = series({ start: '2026-12-30', times: ['08:00', '20:00'], rec: rec({ freq: 'day' }) });
+	const month = series({ start: '2026-12-28', times: ['08:00', '20:00'] });
+	for (const [s, key] of [[day, '2026-12-30'], [month, '2026-12-28']] as const) {
+		for (const scope of ['all', 'next'] as const) {
+			const c = edit(s, occ(s, key), { times }, scope, at('2026-12-30T21:00'));
+			expect(asks(c, at('2026-12-30T21:00'))).toEqual([key]);
+		}
+	}
+});
+test('an event whose hour is removed does not take the place of a moved or deleted one', () => {
+	const s = (p: Partial<Override>) => series({ start: '2026-12-30', times: ['08:00', '20:00'], rec: rec({ freq: 'day' }), overrides: [over('2027-01-02', { time: '08:00', ...p })] });
+	const run = (x: Series, scope: 'all' | 'next') => faces(edit(x, occ(x, '2027-01-02', 1), { times: ['08:00'] }, scope), '2027-01-02', '2027-01-03');
+	for (const scope of ['all', 'next'] as const) {
+		expect(run(s({ time: '10:00', booked: true }), scope)).toEqual(['01-02 10:00 візит', '01-03 08:00']);
+		expect(run(s({ cancelled: true }), scope)).toEqual(['01-03 08:00']);
+	}
+});
+test('a weekday moved over the week border leaves the other weekdays in place', () => {
+	// Понеділок 4 січня → неділя 3 січня; середа 30 грудня чекає далі як сьогоднішня.
+	const s = series({ start: '2026-12-07', rec: rec({ freq: 'week', weekdays: [0, 2] }), doses: given('2026-12-07', '2026-12-28') });
+	const c = edit(s, occ(s, '2027-01-04'), { start: '2027-01-03' }, 'all');
+	expect([asks(c), upcoming(result(c), '2026-12-30', '2027-01-14')]).toEqual([['2026-12-30'], ['2026-12-30', '2027-01-03', '2027-01-06', '2027-01-10', '2027-01-13']]);
+});
+test('a new step keeps the date of the overdue event', () => {
+	const s = series({ start: '2026-10-26', doses: given('2026-10-26', '2026-11-26') });
+	// 26 грудня — субота; нове правило — щопонеділка.
+	const c = edit(s, occ(s, '2026-12-26'), { rec: rec({ freq: 'week', weekdays: [0] }) }, 'all');
+	expect([asks(c), upcoming(result(c))[0]]).toEqual([['2026-12-26'], '2027-01-04']);
+	const other = edit(s, occ(s, '2026-11-26'), { rec: rec({ freq: 'week', weekdays: [0] }) }, 'all');
+	expect(asks(other)).toEqual(['2026-12-26']);
+});

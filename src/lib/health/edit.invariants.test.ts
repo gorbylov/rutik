@@ -2,9 +2,10 @@
 import { describe, expect, test } from 'vitest';
 import { weekdayOf } from '../walks/schedule';
 import { addDays } from '../walks/time';
+import { daysBetween } from './dates';
 import { bookVisit, type Change, deleteFrom, editSeries, movedRec, openedForm, type Scope, thisAllowed } from './edit';
 import { findOccurrence, occurrences } from './recurrence';
-import { pendingOf, statusOf } from './status';
+import { isDue, pendingOf, statusOf } from './status';
 import { at, dose, rec, series } from './testkit';
 import type { Dose, LocalNow, Occurrence, Override, Rec, Series, SeriesInput } from './types';
 
@@ -12,6 +13,8 @@ const over = (keyDate: string, p: Partial<Override> = {}): Override => ({ keyDat
 const given = (...days: string[]) => days.map((d) => dose(d));
 const weekly = (...weekdays: number[]) => rec({ freq: 'week', weekdays });
 const yearly = { kind: 'vaccine', start: '2027-01-09', rec: rec({ freq: 'year' }) } as const;
+
+const daily = (p: Partial<Series>) => series({ start: '2026-12-29', times: ['08:00', '20:00'], rec: rec({ freq: 'day' }), doses: [dose('2026-12-29'), dose('2026-12-29', { keyIdx: 1 })], ...p });
 
 const morning = at('2026-12-30T09:00');
 type Case = [name: string, s: Series, keys: [string, number?][], now?: LocalNow];
@@ -35,7 +38,17 @@ const CASES: Case[] = [
 	['понеділок і середа, середа чекає', series({ start: '2026-12-07', rec: weekly(0, 2), doses: given('2026-12-07', '2026-12-09', '2026-12-28') }), [['2026-12-30'], ['2027-01-04'], ['2026-12-28']]],
 	['ранкова пропущена, вечірня дана', series({ start: '2026-12-28', times: ['08:00', '20:00'], rec: rec({ freq: 'day' }), doses: [dose('2026-12-30', { keyIdx: 1 })] }), [['2026-12-30'], ['2026-12-30', 1], ['2026-12-31']], at('2026-12-30T21:00')],
 	['щосереди, усе дано', series({ start: '2026-12-09', rec: weekly(2), doses: given('2026-12-09', '2026-12-16', '2026-12-23', '2026-12-30') }), [['2026-12-16'], ['2026-12-30'], ['2027-01-06']]],
-	['щосереди о 08:00 і 20:00, вечірня прострочена', series({ start: '2026-12-16', times: ['08:00', '20:00'], rec: weekly(0), doses: [dose('2026-12-21')] }), [['2026-12-28', 1], ['2027-01-04'], ['2026-12-21']]]
+	['щосереди о 08:00 і 20:00, вечірня прострочена', series({ start: '2026-12-16', times: ['08:00', '20:00'], rec: weekly(0), doses: [dose('2026-12-21')] }), [['2026-12-28', 1], ['2027-01-04'], ['2026-12-21']]],
+	// Винятки інших подій, не відкритої.
+	['завтрашня вечірня перенесена', daily({ overrides: [over('2026-12-31', { keyIdx: 1, time: '21:30' })] }), [['2026-12-30'], ['2026-12-30', 1], ['2027-01-02', 1]]],
+	['завтрашня вечірня видалена', daily({ overrides: [over('2026-12-31', { keyIdx: 1, time: '20:00', cancelled: true })] }), [['2026-12-30'], ['2027-01-02']]],
+	['три години, завтрашня остання перенесена', daily({ times: ['08:00', '14:00', '20:00'], overrides: [over('2026-12-31', { keyIdx: 2, time: '21:30' })] }), [['2026-12-30'], ['2026-12-30', 1]]],
+	['щосереди о 20:00, візит в іншої події', series({ start: '2026-12-16', times: ['20:00'], rec: weekly(2), overrides: [over('2027-01-06', { date: '2027-01-08', time: '10:00', booked: true })], doses: given('2026-12-16', '2026-12-23') }), [['2026-12-30'], ['2026-12-23'], ['2027-01-13']]],
+	['щосереди, інша подія видалена', series({ start: '2026-12-16', rec: weekly(2), overrides: [over('2027-01-06', { cancelled: true })], doses: given('2026-12-16', '2026-12-23', '2026-12-30') }), [['2026-12-30'], ['2027-01-13']]],
+	['щомісячна вакцина, минула записана наперед', series({ kind: 'vaccine', start: '2026-11-26', overrides: [over('2026-12-26', { date: '2027-01-05', time: '10:00', booked: true })], doses: given('2026-11-26') }), [['2027-01-26'], ['2026-11-26']]],
+	// Раніша порція дня пропущена, пізніша чекає, нічого не дано.
+	['ранкова пропущена, вечірня чекає', daily({ start: '2026-12-30', doses: [] }), [['2026-12-30'], ['2026-12-30', 1]], at('2026-12-30T21:00')],
+	['щомісячна о 08:00 і 20:00, прострочена', series({ start: '2026-12-28', times: ['08:00', '20:00'] }), [['2026-12-28'], ['2026-12-28', 1], ['2027-01-28']]]
 ];
 
 const occ = (s: Series, [keyDate, keyIdx = 0]: [string, number?]) => findOccurrence(s, { seriesId: s.id, keyDate, keyIdx })!;
@@ -55,6 +68,7 @@ const seen = (list: Series[], now: LocalNow) =>
 
 /** Жодної миті за наступні 60 днів обидві серії не просять разом. Чекання міняється лише в моменти подій. */
 function neverTwice(list: Series[], now: LocalNow) {
+	if (list.length < 2) return;
 	const events = list.flatMap((s) => occurrences([s], now.date, addDays(now.date, 60)));
 	const twice = [...new Set(events.map((o) => `${o.date}T${o.time ?? '00:00'}`))].filter((moment) => {
 		const then = at(moment);
@@ -88,7 +102,9 @@ function edits(s: Series, o: Occurrence): Edit[] {
 		const start = addDays(form.start, n);
 		return { name: `дата ${n}`, f: { ...form, start, rec: movedRec(form.rec, form.start, start) }, moved: true, by: 'date' };
 	});
-	const times = [[], ['07:00'], ['08:00'], ['09:00'], ['06:00', '08:00', '20:00'], ['20:00']].map((t): Edit => ({ name: `години ${t}`, f: { ...form, times: t }, moved: false, by: 'times' }));
+	const fewer = form.times.length > 1 ? form.times.map((t) => form.times.filter((x) => x !== t)) : [];
+	const lists = [[], ['07:00'], ['08:00'], ['09:00'], ['21:00'], ['06:00', '08:00', '20:00'], ['20:00'], ['06:00', ...form.times], [...form.times, '12:00'].sort(), ...fewer];
+	const times = lists.map((t): Edit => ({ name: `години ${t}`, f: { ...form, times: t }, moved: false, by: 'times' }));
 	const here = weekdayOf(form.start);
 	const rules: [string, Rec | null][] = [
 		['щодня', rec({ freq: 'day' })],
@@ -115,13 +131,59 @@ function checkRecords(before: Series, list: Series[]) {
 	}
 }
 
+const undone = (list: Series[], day: string) => list.flatMap((x) => occurrences([x], day, day)).filter((e) => !e.dose);
+
+/** Перенесені, записані й видалені події, яких не відкривали, лишаються, якими були, поки крок правила той самий. */
+function checkOthers(s: Series, o: Occurrence, { f, by }: Pick<Edit, 'f' | 'by'>, scope: Scope, list: Series[], now: LocalNow) {
+	const was = pendingOf(s, now);
+	const shift = daysBetween(o.date, f.start);
+	for (const x of s.overrides) {
+		if (x.keyDate === o.keyDate && x.keyIdx === o.keyIdx) continue;
+		const before = findOccurrence(s, { seriesId: s.id, keyDate: x.keyDate, keyIdx: x.keyIdx });
+		if (before?.dose) continue;
+		// Дні між новою й старою датою «ця й наступні» віддає новій серії.
+		if (scope === 'next' && shift < 0 && x.keyDate < o.keyDate && x.keyDate >= f.start) continue;
+		const hour = s.times[x.keyIdx] ?? null;
+		const inNew = scope === 'all' || (scope === 'next' && x.keyDate >= o.keyDate);
+		const { times } = inNew ? list.at(-1)! : s;
+		// Її годину прибрали або замінили.
+		if (hour && !times.includes(hour)) continue;
+		const natural = by === 'date' && inNew ? null : x.keyDate;
+		if (natural && (x.cancelled || x.date !== natural || x.time !== hour)) {
+			const back = undone(list, natural).filter((e) => e.time === (hour ?? times[0] ?? null) && e.keyDate === natural);
+			expect(back).toEqual([]);
+		}
+		if (before && (statusOf(before, s, now) === 'plan' || (was && was.keyDate === x.keyDate && was.keyIdx === x.keyIdx))) {
+			const time = x.time === hour && !hour ? (times[0] ?? null) : x.time;
+			expect(undone(list, x.date).filter((e) => e.time === time && e.booked === x.booked)).not.toEqual([]);
+		}
+		// Зсув переносить видалений день разом з усіма (коротким місяцям — окремі тести).
+		if (x.cancelled && by === 'date' && inNew && (s.rec?.freq === 'day' || s.rec?.freq === 'week')) {
+			const day = addDays(x.keyDate, shift);
+			if (day !== f.start) expect(undone(list, day).filter((e) => e.time === hour)).toEqual([]);
+		}
+	}
+}
+
+/** Чекає та сама подія, а не якась інша: зі своєю датою, зсунута разом з усіма або відкрита, яку людина перенесла. */
+function checkSameWaits(was: Occurrence, own: boolean, p: Occurrence, o: Occurrence, { name, f, by }: Edit, times: string[], today: string) {
+	const dates = [was.date];
+	if (by === 'date') {
+		dates.push(...[-3, -2, -1, 0, 1, 2, 3].map((n) => addDays(was.date, daysBetween(o.date, f.start) + n)));
+		if (!o.dose) dates.push(f.start);
+	}
+	if (name === 'щодня') dates.push(today);
+	expect(dates).toContain(p.date);
+	if (by === 'times' && !own && was.time && times.includes(was.time)) expect(p.time).toBe(was.time);
+}
+
 describe.each(rows)('будь-яка зміна: $name', ({ s, o, now }) => {
 	const was = pendingOf(s, now);
 	const own = !!was && was.keyDate === o.keyDate && was.keyIdx === o.keyIdx;
 	const nextUndone = (list: Series[]) =>
-		list.flatMap((x) => occurrences([x], addDays(now.date, 1), '2029-12-31').filter((e) => !e.dose)).map((e) => e.date).sort()[0];
+		list.flatMap((x) => occurrences([x], now.date, addDays(now.date, 800)).filter((e) => !e.dose && !isDue(e, now))).map((e) => e.date).sort()[0];
 
-	test.each(edits(s, o).flatMap((e) => (['this', 'next', 'all'] as const).map((scope) => ({ ...e, scope }))))('$name, $scope', ({ f, moved, by, scope }) => {
+	test.each(edits(s, o).flatMap((e) => (['this', 'next', 'all'] as const).map((scope) => ({ ...e, scope }))))('$name, $scope', ({ name, f, moved, by, scope }) => {
 		if (scope === 'this' && (!s.rec || !thisAllowed(s, o, f))) return;
 		const list = after(editSeries(s, o, f, scope, now));
 		checkRecords(s, list);
@@ -129,22 +191,28 @@ describe.each(rows)('будь-яка зміна: $name', ({ s, o, now }) => {
 		// Одна таблетка — щонайбільше одне прохання.
 		expect(wait.length).toBeLessThanOrEqual(1);
 		const [p] = wait;
+		const keepsStep = by !== 'rule' || name === 'без кінця';
+		if (keepsStep) checkOthers(s, o, { f, by }, scope, list, now);
+		if (was && p) checkSameWaits(was, own, p, o, { name, f, moved, by }, list.at(-1)!.times, now.date);
 		if (!was && p) {
 			expect(o.dose).toBeNull();
 			expect(p.date).toBe(f.start);
 		}
 		// Прострочене не зникає; порція, перенесена на пізніше сьогодні, теж на місці. Щоденна за добу перестає чекати сама.
 		if (was && !(own && moved)) {
-			const later = list.flatMap((x) => occurrences([x], now.date, now.date)).some((e) => !e.dose);
-			const sameDay = by === 'times' && list.some((x) => x.doses.some((d) => d.keyDate === was.keyDate));
+			const hourGone = by === 'times' && !list.at(-1)!.times.includes(was.time ?? '');
+			// Сьогоднішню порцію перенесли на пізнішу годину, або прострочена стала щоденною й її година ще попереду.
+			const laterToday = ((hourGone && was.date === now.date) || name === 'щодня') && undone(list, now.date).some((e) => statusOf(e, list.at(-1)!, now) === 'plan');
+			// Її годину прибрали, а решту порцій того дня вже дано.
+			const sameDay = hourGone && s.doses.some((d) => d.keyDate === was.keyDate);
 			const givenLater = !!o.dose && f.start > was.date;
 			// Решту щоденного курсу людина сама перенесла в минуле.
 			const past = s.rec?.freq === 'day' && f.start < was.date;
-			if (!sameDay && !givenLater && !past) expect(!!p || later).toBe(true);
+			if (!sameDay && !givenLater && !past) expect(!!p || laterToday).toBe(true);
 		}
 		if (scope === 'next') neverTwice(list, now);
 		// Зсув уперед не просить дози раніше, ніж просив би без нього.
-		if (by === 'date' && !was && f.start > o.date && scope !== 'this' && !s.overrides.length) {
+		if (by === 'date' && !was && f.start > o.date && scope !== 'this') {
 			const first = nextUndone(list);
 			const limit = nextUndone([s]);
 			if (first && limit && first !== f.start) expect(first >= limit).toBe(true);

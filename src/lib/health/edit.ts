@@ -11,7 +11,7 @@ import { addMonths, clockOf, daysBetween } from './dates';
 import { dayOfMonth, monthLength, monthModes, occurrences, seriesDates, stepDay } from './recurrence';
 import { cancel, daysFrom, earliest, find, hourMap, latest, movedAhead, placeDoses, portions, sameSlot, settle, settleKeeping, type Slot, WINDOWS, withOverride } from './rekey';
 import { isDue, nextAfter, pendingOf } from './status';
-import type { End, LocalNow, Occurrence, Rec, Series, SeriesInput } from './types';
+import type { End, LocalNow, Occurrence, Override, Rec, Series, SeriesInput } from './types';
 
 export type Scope = 'this' | 'next' | 'all';
 /** Нові версії тієї самої серії, нові серії без id і чи видалити наявну. */
@@ -135,7 +135,12 @@ function shiftedDays(s: Series, o: Occurrence, f: SeriesInput): Layout {
 	if (rec.freq === 'week') {
 		const monday = (day: string) => addDays(day, -weekdayOf(day));
 		const shift = daysBetween(monday(o.date), monday(f.start));
-		const dayOf = (day: string) => addDays(monday(day), shift + (weekdayOf(day) === weekdayOf(o.date) ? weekdayOf(f.start) : weekdayOf(day)));
+		// Понеділок, перенесений на суботу перед ним, не зсуває середу: через межу тижня перейшов лише один день.
+		const alone = rec.n === 1 && weekdayOf(o.date) !== weekdayOf(f.start) && Math.abs(daysBetween(o.date, f.start)) < 7;
+		const dayOf = (day: string) => {
+			if (weekdayOf(day) === weekdayOf(o.date)) return addDays(monday(day), shift + weekdayOf(f.start));
+			return alone ? day : addDays(day, shift);
+		};
 		// Новий день тижня може випередити решту, тому дивимося на цілий перший тиждень.
 		const first = (from: string) => earliest(dayOf(from), ...daysFrom(s, from, s.rec!.weekdays.length).map(dayOf));
 		// Якщо серія починалася з відкритої події, зсув не додає нічого раніше за неї.
@@ -201,12 +206,12 @@ function planOf(s: Series, o: Occurrence, f: SeriesInput, was: Occurrence | null
 const hourOf = (times: string[], idx: number) => times[idx] ?? null;
 const isGiven = (s: Series, slot: Slot) => s.doses.some((d) => sameSlot(d, slot));
 
-/** Порція в день day; якщо її годину прибрали — перша недана того самого дня. */
-function slotOn(next: Series, plan: Plan, day: string, keyIdx: number): Slot | null {
+/** Порція в день day; якщо її годину прибрали — перша недана й незайнята того самого дня. */
+function slotOn(next: Series, plan: Plan, day: string, keyIdx: number, busy: Slot[] = []): Slot | null {
 	const same = { keyDate: day, keyIdx: plan.hours[keyIdx] };
 	if (same.keyIdx < plan.live) return same;
 	const rest = Array.from({ length: plan.live }, (_, i) => ({ keyDate: day, keyIdx: i }));
-	return rest.find((x) => !isGiven(next, x)) ?? null;
+	return rest.find((x) => !isGiven(next, x) && !busy.some((y) => sameSlot(x, y))) ?? null;
 }
 
 /** Новий день відкритої події. Якщо в новому правилі її дня немає, найближчий бере лише та, що чекала або мала власну дату. */
@@ -229,34 +234,65 @@ function movedDoses(s: Series, o: Occurrence, f: SeriesInput, plan: Plan, ownDay
 	});
 }
 
-/** Нове місце події, що чекала (не відкритої): її день або найближчий, де ще нічого не дано. */
-function placeWaiting(next: Series, was: Occurrence, own: Slot | null, plan: Plan): { slot: Slot | null; rec: Rec | null } {
+/** Виняток, що нічого не переносить: лише інша назва. Така подія йде за правилом. */
+const isPlain = (s: Series, x: Override) => !x.cancelled && !x.booked && x.date === x.keyDate && x.time === hourOf(s.times, x.keyIdx);
+
+/** Місця інших перенесених (cancelled — і видалених) подій тих самих днів: подія, чию годину прибрали, їх не займає. */
+function reservedSlots(s: Series, o: Occurrence, was: Occurrence | null, plan: Plan, cancelled: boolean): Slot[] {
+	if (plan.days !== 'same') return [];
+	return s.overrides
+		.filter((x) => !sameSlot(x, o) && !(was && sameSlot(x, was)) && !isPlain(s, x) && (cancelled || !x.cancelled))
+		.map((x) => ({ keyDate: x.keyDate, keyIdx: plan.hours[x.keyIdx] }));
+}
+
+/** Нове місце не відкритої події: її день або найближчий вільний, де ще нічого не дано. busy — місця, зайняті іншими. */
+function placeOther(next: Series, x: Slot, busy: Slot[], plan: Plan): { slot: Slot | null; rec: Rec | null } {
 	const { rec } = next;
 	const free = (day: string) => {
-		const slot = slotOn(next, plan, day, was.keyIdx);
-		return !!slot && !isGiven(next, slot) && !(own && sameSlot(slot, own));
+		const slot = slotOn(next, plan, day, x.keyIdx, busy);
+		return !!slot && !isGiven(next, slot) && !busy.some((y) => sameSlot(slot, y));
 	};
-	const from = plan.dayOf(was.keyDate)!;
+	const from = plan.dayOf(x.keyDate)!;
 	// Незмінене закінчення не відрізає її: за потреби воно відсувається до нового дня.
 	const rule = { start: next.start, rec: plan.days === 'shift' && !plan.endChanged ? endless(rec) : rec };
 	const [day] = plan.days === 'same' ? [from].filter(free) : daysFrom(rule, from, 1, free);
 	if (!day) return { slot: null, rec };
-	const slot = slotOn(next, plan, day, was.keyIdx);
+	const slot = slotOn(next, plan, day, x.keyIdx, busy);
 	if (!rec || seriesDates(next, day).includes(day)) return { slot, rec };
 	const end: End = rec.end.type === 'count' ? { type: 'count', count: seriesDates(rule, day).length } : { type: 'until', date: day };
 	return { slot, rec: { ...rec, end } };
 }
 
-/** Винятки решти подій: ті самі дні лишають усі, зсув — лише перенесені з минулого наперед, новий крок — жодного. */
-function carryOverrides(next: Series, s: Series, o: Occurrence, plan: Plan, now: LocalNow): Series {
-	const kept = plan.days === 'same' ? s.overrides : plan.days === 'shift' ? movedAhead(s, now) : [];
+/** Нове місце події, що чекала (не відкритої). Якщо того дня лишилася сама відкрита недана порція, чекає вона. */
+function placeWaiting(next: Series, was: Occurrence, own: Slot | null, reserved: Slot[], plan: Plan): { slot: Slot | null; rec: Rec | null } {
+	const placed = placeOther(next, was, own ? [own, ...reserved] : reserved, plan);
+	const takesOver = !placed.slot && own && own.keyDate === plan.dayOf(was.keyDate) && !isGiven(next, own);
+	return takesOver ? { ...placed, slot: own } : placed;
+}
+
+/** Винятки решти подій лишаються, поки крок правила той самий; новий крок їх скидає. */
+function carryOverrides(next: Series, s: Series, o: Occurrence, was: Occurrence | null, places: { own: Slot | null; waited: Slot | null }, plan: Plan, now: LocalNow): Series {
+	if (plan.days === 'step') return next;
+	const taken = [places.own, places.waited].filter((x) => x !== null);
+	const ruled = new Set(seriesDates(s, latest(s.start, ...s.overrides.map((x) => x.keyDate))));
 	let out = next;
-	for (const x of kept) {
-		const keyIdx = plan.hours[x.keyIdx];
-		if (sameSlot(x, o) || keyIdx >= plan.live) continue;
+	for (const x of s.overrides) {
+		if (sameSlot(x, o) || !ruled.has(x.keyDate)) continue;
+		let slot: Slot | null = { keyDate: plan.dayOf(x.keyDate)!, keyIdx: plan.hours[x.keyIdx] };
+		if (plan.days === 'shift') {
+			const event = find(s, x);
+			const busy = [...taken, ...out.overrides];
+			if (was && sameSlot(x, was)) slot = places.waited;
+			else if (x.cancelled) slot = busy.some((y) => sameSlot(y, slot!)) ? null : slot;
+			// Дане лишається при своєму записі, а пропущене зсув не повертає (див. closedDays).
+			else if (!event || event.dose || isDue(event, now)) slot = null;
+			else if (!isPlain(s, x)) ({ slot, rec: out.rec } = placeOther(out, x, busy, plan));
+		}
+		const isWas = !!was && sameSlot(x, was);
+		if (!slot || slot.keyIdx >= plan.live || (!isWas && taken.some((y) => sameSlot(y, slot!)))) continue;
 		// Година, що дорівнювала годині серії, міняється разом із нею.
-		const time = x.time === hourOf(s.times, x.keyIdx) ? hourOf(plan.times, keyIdx) : x.time;
-		out = withOverride(out, { keyDate: plan.dayOf(x.keyDate)!, keyIdx }, { ...x, time, title: x.title === s.title ? '' : x.title });
+		const time = x.time === hourOf(s.times, x.keyIdx) ? hourOf(plan.times, slot.keyIdx) : x.time;
+		out = withOverride(out, slot, { ...x, date: isPlain(s, x) ? slot.keyDate : x.date, time, title: x.title === s.title ? '' : x.title });
 	}
 	return out;
 }
@@ -340,12 +376,17 @@ function rebuild(s: Series, o: Occurrence, f: SeriesInput, was: Occurrence | nul
 	// Куди перейшли відкрита подія, записи й подія, що чекала.
 	const ownDay = ownDayOf(next, s, o, plan);
 	next.doses = movedDoses(s, o, f, plan, ownDay, now);
-	const own = ownDay ? slotOn(next, plan, ownDay, o.keyIdx) : null;
+	const own = ownDay ? slotOn(next, plan, ownDay, o.keyIdx, reservedSlots(s, o, was, plan, !plan.ownWaited)) : null;
 	let waited = plan.ownWaited ? own : null;
-	if (was && !plan.ownWaited) ({ slot: waited, rec: next.rec } = placeWaiting(next, was, own, plan));
+	if (was && !plan.ownWaited) ({ slot: waited, rec: next.rec } = placeWaiting(next, was, own, reservedSlots(s, o, was, plan, false), plan));
 
 	// Винятки й сховане минуле.
-	next = carryOverrides(next, s, o, plan, now);
+	next = carryOverrides(next, s, o, was, { own, waited }, plan, now);
+	if (was && waited && !plan.ownWaited && plan.days === 'step' && !isDaily(next.rec)) {
+		// Новий крок дає події, що чекає, інший ключ, але не іншу дату.
+		const { date, booked } = was;
+		if (booked || date !== waited.keyDate) next = withOverride(next, waited, { cancelled: false, date, time: hourOf(next.times, waited.keyIdx), title: '', booked });
+	}
 	if (own) next = keepOwn(next, s, o, f, plan, own, now);
 	const ownVisible = own && !o.dose && (plan.dateChanged || o.date >= now.date);
 	next.activeFrom = activeFromOf(next, s, plan, [...(waited ? [waited] : []), ...(ownVisible ? [own] : [])], now);
@@ -356,7 +397,7 @@ function rebuild(s: Series, o: Occurrence, f: SeriesInput, was: Occurrence | nul
 	}
 
 	if (plan.days !== 'same' || plan.endChanged || plan.times !== s.times) next = endAtHandover(next, [own, waited].filter((x) => x !== null));
-	if (own && (plan.dateChanged || !plan.ownTimeKept)) next = askAfterHandover(next, own, !!waited && !plan.ownWaited, now);
+	if (own && (plan.dateChanged || !plan.ownTimeKept)) next = askAfterHandover(next, own, !!waited && !sameSlot(waited, own), now);
 
 	// Чекати може відкрита подія, якщо її перенесли, вона вже чекала або її час ще не минав.
 	const allowed: Slot[] = gap.waiting ? [{ keyDate: gap.waiting.keyDate, keyIdx: plan.hours[gap.waiting.keyIdx] }] : [];

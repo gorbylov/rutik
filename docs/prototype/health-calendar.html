@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Прототип: календар таблеток і вакцин · Рутік</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600&family=Unbounded:wght@600;700&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../design-system/tokens.css" />
+<style>
+/* Прототип-чернетка: лише щоб подивитися й поклацати. У застосунок цей файл не потрапляє. */
+* { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; }
+body { background: #d9d2c5; color: var(--ink); font-family: var(--font-text); font-size: 16px; line-height: 24px; }
+button, select, input { font: inherit; color: inherit; }
+p, h1, h2 { margin: 0; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.muted { color: var(--ink-muted); }
+.late { color: var(--late); }
+.ok { color: var(--leaf); }
+
+.stage { min-height: 100vh; display: flex; flex-wrap: wrap; gap: 32px; justify-content: center; align-items: flex-start; padding: 24px 16px; }
+.phone { position: relative; width: 410px; height: 860px; max-height: calc(100vh - 48px); background: var(--ground); border-radius: 36px; border: 10px solid var(--cone); overflow: hidden; flex: none; }
+.screen { height: 100%; overflow-y: auto; padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); }
+.screen > * { flex: none; }
+.panel { width: 320px; background: var(--surface); border-radius: var(--radius-md); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.panel h2 { font-family: var(--font-display); font-size: 17px; line-height: 24px; }
+.panel label { display: flex; flex-direction: column; gap: 4px; }
+.panel select { min-height: 40px; padding: 0 8px; border-radius: 8px; border: 2px solid var(--control-border); background: var(--ground); }
+.panel .slack { background: var(--ground); border-radius: 8px; padding: 8px 12px; }
+.panel hr { border: 0; border-top: 1px solid var(--line); width: 100%; margin: 4px 0; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+/* Копії спільних стилів застосунку */
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--tap-min); padding: 0 var(--space-4); border-radius: var(--radius-pill); border: 2px solid var(--control-border); background: var(--ground); color: var(--ink); cursor: pointer; }
+.btn:active { background: var(--line); }
+.btn-block { width: 100%; }
+.btn-primary { width: 100%; min-height: var(--tap-primary); border: 0; background: var(--petal); color: var(--on-petal); }
+.btn-primary:active { background: var(--petal-pressed); }
+.btn-danger { color: var(--danger); }
+.link { color: var(--leaf); text-decoration: underline; text-underline-offset: 3px; background: none; border: 0; padding: 0; min-height: var(--tap-min); cursor: pointer; text-align: left; }
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
+.brand { display: flex; align-items: center; gap: var(--space-3); }
+.logo-round { width: 72px; height: 72px; border-radius: 50%; overflow: hidden; flex: none; }
+.logo-round img { display: block; width: 100%; height: 100%; }
+.avatar { position: relative; width: var(--tap-min); height: var(--tap-min); flex: none; border-radius: 50%; border: 0; padding: 0; background: var(--cone); color: var(--on-cone); cursor: pointer; }
+.avatar.has-new { box-shadow: 0 0 0 3px var(--petal); }
+.avatar .dot { position: absolute; top: -3px; right: -3px; width: 16px; height: 16px; border-radius: 50%; background: var(--petal); border: 3px solid var(--ground); }
+.new-tag { margin-left: var(--space-2); font-family: var(--font-text); font-size: 12px; line-height: 18px; font-weight: 600; padding: 0 8px; border-radius: var(--radius-pill); background: var(--petal); color: var(--on-petal); }
+.hero { background: var(--cone); color: var(--on-cone); border-radius: var(--radius-lg); padding: var(--space-4) var(--space-6); }
+.hero .label, .hero .caption { color: var(--on-cone-muted); }
+.hero .time { margin: var(--space-2) 0; }
+.turn { display: flex; align-items: center; gap: var(--space-3); width: 100%; border: 2px solid transparent; background: var(--surface); border-radius: var(--radius-md); padding: 2px 10px; text-align: left; cursor: pointer; }
+.turn.is-mine { border-color: var(--ink); background: none; }
+.turn:active { background: var(--line); }
+.turn-text { flex: 1; }
+.turn-text > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn .to { flex: none; text-decoration: underline; text-underline-offset: 3px; }
+.who-badge.other { background: var(--ground) !important; color: var(--ink) !important; border: 2px solid var(--control-border); }
+.grid { display: grid; grid-template-columns: 44px repeat(7, 1fr); gap: 4px; align-items: center; }
+.grid .day { text-align: center; padding: 4px 0; border-radius: var(--radius-sm); }
+.grid .is-today { background: var(--cone); color: var(--on-cone); }
+.pick { height: 48px; padding: 0; border-radius: var(--radius-sm); cursor: pointer; }
+.p0 { background: var(--surface); color: var(--ink); border: 2px solid var(--control-border); }
+.p1 { background: var(--cone); color: var(--on-cone); border: 2px solid var(--cone); }
+.who-badge { width: 40px; height: 40px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--cone); color: var(--on-cone); }
+.cells { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); margin-top: var(--space-2); }
+.cell { display: flex; flex-direction: column; gap: 2px; min-height: 92px; padding: var(--space-2); border-radius: var(--radius-md); border: 2px solid transparent; background: var(--surface); }
+.cell.is-empty { background: none; border: 2px dashed var(--control-border); color: var(--ink-muted); }
+.add { margin-top: auto; display: flex; flex-direction: column; gap: var(--space-2); }
+.stepper { display: flex; align-items: center; justify-content: space-between; background: var(--surface); border-radius: var(--radius-md); padding: var(--space-1) var(--space-3); }
+.count { display: flex; align-items: center; }
+.count button, .count i { width: 48px; height: 48px; border-radius: 50%; border: 2px solid var(--ink); background: none; display: grid; place-items: center; font-style: normal; cursor: pointer; }
+.count b { min-width: 48px; text-align: center; font-weight: inherit; }
+.backdrop { position: absolute; inset: 0; background: rgb(0 0 0 / 0.45); display: flex; align-items: flex-end; z-index: 3; }
+.sheet { width: 100%; max-height: 94%; overflow-y: auto; background: var(--surface); border-radius: var(--radius-md) var(--radius-md) 0 0; padding: var(--space-6) var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); }
+.sheet > * { flex: none; }
+.toast { position: absolute; z-index: 5; left: 16px; right: 16px; top: 8px; background: var(--surface); border: 2px solid var(--leaf); color: var(--leaf); border-radius: var(--radius-md); padding: 4px var(--space-4); display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 52px; }
+.field { display: flex; flex-direction: column; gap: var(--space-1); }
+.field input { width: 100%; min-height: var(--tap-min); padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 2px solid var(--control-border); background: var(--ground); }
+
+/* НОВЕ: позначка на головній, у рядку «Сьогодні N з 3» */
+.day-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 20px; }
+.chip { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 var(--space-3); border-radius: var(--radius-pill); border: 2px solid var(--ink); background: none; cursor: pointer; white-space: nowrap; }
+.chip::before { content: ''; position: absolute; inset: -8px 0; }
+.chip.late { border-color: var(--late); }
+.chip.ok { border-color: var(--leaf); }
+
+/* НОВЕ: екран «Здоров'я» */
+.hero .big { font-family: var(--font-display); font-weight: 700; font-size: 40px; line-height: 48px; margin: 4px 0; letter-spacing: -0.02em; }
+.rows { background: var(--surface); border-radius: var(--radius-md); padding: 0 var(--space-4); margin-top: var(--space-2); }
+.row { width: 100%; display: grid; grid-template-columns: 28px 1fr auto; gap: 8px; align-items: center; text-align: left; border: 0; background: none; padding: var(--space-3) 0; cursor: pointer; border-top: 1px solid var(--line); }
+.row:first-child { border-top: 0; }
+.row .r { text-align: right; }
+.row .r span, .row .n span { display: block; }
+.emoji { font-size: 20px; }
+.bar { position: sticky; bottom: calc(-1 * var(--space-3)); margin: auto calc(-1 * var(--space-4)) calc(-1 * var(--space-3)); padding: var(--space-3) var(--space-4); background: var(--ground); border-top: 1px solid var(--line); }
+.bar .link { display: block; margin: 0 auto; }
+
+.year { background: var(--surface); border-radius: var(--radius-md); padding: var(--space-3); margin-top: var(--space-2); }
+.months, .marks { display: grid; grid-template-columns: repeat(12, 1fr); }
+.months span { text-align: center; border-radius: var(--radius-sm); }
+.months .now { background: var(--cone); color: var(--on-cone); }
+.year .name { margin-top: var(--space-3); }
+.marks { margin-top: 4px; }
+.marks span { height: 26px; display: grid; place-items: center; border-left: 1px solid var(--line); }
+.marks span:first-child { border-left: 0; }
+.m { width: 18px; height: 18px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 12px; line-height: 1; font-weight: 600; font-style: normal; vertical-align: middle; }
+.m.given { background: var(--cone); color: var(--on-cone); }
+.m.plan { border: 2px dashed var(--control-border); }
+.m.miss { border: 2px solid var(--late); color: var(--late); }
+
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--space-2); }
+.seg input { padding: 0 var(--space-2); }
+.seg button { min-height: 48px; padding: 0 4px; border-radius: var(--radius-pill); border: 2px solid var(--control-border); background: var(--ground); cursor: pointer; }
+.seg button[aria-pressed=true] { background: var(--cone); color: var(--on-cone); border-color: var(--cone); }
+.warn { border: 2px solid var(--late); color: var(--late); border-radius: var(--radius-md); padding: var(--space-3); }
+.fact { background: var(--ground); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); }
+.hist { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.course { display: grid; gap: 4px; }
+.course span { text-align: center; }
+.empty { margin: auto 0; display: flex; flex-direction: column; gap: var(--space-3); }
+
+/* НОВЕ: календар */
+.screen.cal { gap: var(--space-3); }
+.nav { display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; text-align: center; gap: 4px; }
+.arrow { width: 48px; height: 48px; flex: none; border: 0; border-radius: 50%; background: none; font-size: 24px; cursor: pointer; }
+.arrow:active { background: var(--line); }
+.num { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; margin: 0 auto; border: 0; padding: 0; background: none; }
+.num.action { width: 36px; height: 36px; }
+.num.now { background: var(--cone); color: var(--on-cone); }
+.dcol { border: 0; background: none; padding: 0; text-align: center; color: var(--ink-muted); }
+.dcol .num { color: var(--ink); }
+.dcol .num.now { color: var(--on-cone); }
+.screen { scrollbar-width: none; }
+.aday .dcol { align-self: start; padding-top: 4px; }
+.agenda { display: grid; gap: var(--space-2); padding-bottom: 88px; }
+.agenda h2 { margin-top: var(--space-2); }
+.aday { display: grid; grid-template-columns: 44px 1fr; gap: var(--space-2); }
+.alist { display: grid; gap: 4px; }
+.line { display: flex; align-items: center; background: var(--surface); border: 2px solid transparent; border-radius: var(--radius-md); }
+.line.due { border-color: var(--ink); }
+.line.late { border-color: var(--late); }
+.line.done .ltext, .line.miss .ltext { color: var(--ink-muted); }
+.line.done .body-strong { text-decoration: line-through; }
+.ltext { flex: 1; min-height: 52px; border: 0; background: none; text-align: left; padding: 4px var(--space-3); cursor: pointer; }
+.ltext span { display: block; }
+.check { width: 48px; height: 48px; flex: none; margin-right: 4px; border: 0; background: none; cursor: pointer; display: grid; place-items: center; color: var(--leaf); font-weight: 600; }
+button.check::before { content: ''; width: 28px; height: 28px; border-radius: 50%; border: 2px solid currentColor; }
+#fab { position: absolute; z-index: 2; right: 16px; bottom: 16px; width: 64px; height: 64px; border: 0; border-radius: 50%; background: var(--petal); color: var(--on-petal); font-size: 32px; cursor: pointer; }
+#fab:active { background: var(--petal-pressed); }
+.field select { width: 100%; min-height: 48px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 2px solid var(--control-border); background: var(--surface); }
+.rowx { display: flex; gap: var(--space-2); align-items: center; }
+.rowx input, .rowx select { flex: 1; }
+.custom { display: grid; gap: var(--space-3); }
+.custom input { background: var(--surface); }
+.wds { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.wds button { min-height: 48px; padding: 0; border-radius: var(--radius-pill); border: 2px solid var(--control-border); background: var(--surface); cursor: pointer; }
+.wds button[aria-pressed=true] { background: var(--cone); color: var(--on-cone); border-color: var(--cone); }
+
+@media (max-width: 480px) {
+	.stage { padding: 0 0 24px; }
+	.phone { width: 100%; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
+	.panel { width: calc(100% - 32px); }
+}
+</style>
+</head>
+<body>
+<div class="stage">
+	<div class="phone">
+		<div class="screen" id="screen"></div>
+		<button id="fab" data-act="new" aria-label="Додати таблетку чи вакцину" hidden>+</button>
+		<div class="toast" id="toast" role="status" hidden></div>
+		<div class="backdrop" id="back" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+	</div>
+	<div class="panel">
+		<h2>Пульт прототипу</h2>
+		<p class="caption muted">Цього в застосунку не буде. Назви, дати й інтервали тут вигадані для прикладу.</p>
+		<label class="label">Ситуація
+			<select id="c-case">
+				<option value="today">Сьогодні таблетка</option>
+				<option value="late">Таблетку прострочено</option>
+				<option value="vac">Скоро вакцина</option>
+				<option value="course">Триває курс, двічі на день</option>
+				<option value="two">Дві справи в один день</option>
+				<option value="calm">Сьогодні нічого</option>
+				<option value="empty">Ще нічого не додано</option>
+			</select>
+		</label>
+		<label class="label">Хто дивиться
+			<select id="c-me"><option>Юра</option><option>Світлана</option></select>
+		</label>
+		<div class="label" id="c-now"></div>
+		<div class="two">
+			<button class="btn label" data-act="skip" data-v="0">+4 години</button>
+			<button class="btn label" data-act="skip" data-v="1">+1 день</button>
+			<button class="btn label" data-act="skip" data-v="7">+1 тиждень</button>
+			<button class="btn label" data-act="skip" data-v="30">+30 днів</button>
+		</div>
+		<hr />
+		<div class="label">У Slack у цей момент:</div>
+		<div id="slack" style="display:grid;gap:8px"></div>
+	</div>
+</div>
+
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const plural = (n, f) => f[n % 10 === 1 && n % 100 !== 11 ? 0 : n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? 1 : 2];
+const DAYS = ['день', 'дні', 'днів'], TIMES = ['раз', 'рази', 'разів'];
+const nDays = (n) => `${n} ${plural(n, DAYS)}`;
+const UNIT = { day: DAYS, week: ['тиждень', 'тижні', 'тижнів'], month: ['місяць', 'місяці', 'місяців'], year: ['рік', 'роки', 'років'] };
+const MONTH = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
+const MONTHS = ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'];
+const WEEK = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'нд'];
+const WD = ['понеділок', 'вівторок', 'середу', 'четвер', 'п’ятницю', 'суботу', 'неділю'];
+const FEM = [0, 0, 1, 0, 1, 1, 1];
+const ORD = [['перший', 'другий', 'третій', 'четвертий'], ['першу', 'другу', 'третю', 'четверту']];
+
+/* ---------- Дати: день = ціле число діб, момент = хвилини ---------- */
+const D = (iso) => Date.parse(iso + 'T00:00Z') / 864e5;
+const date = (d) => new Date(d * 864e5);
+const iso = (d) => date(d).toISOString().slice(0, 10);
+const Y = (d) => date(d).getUTCFullYear(), M = (d) => date(d).getUTCMonth(), DD = (d) => date(d).getUTCDate();
+const ymd = (y, m, d) => Date.UTC(y, m, d) / 864e5;
+const monthLen = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+const wd = (d) => (d + 3) % 7;
+const monday = (d) => d - wd(d);
+const addMonths = (d, n) => { const f = ymd(Y(d), M(d) + n, 1); return f + Math.min(DD(d), monthLen(Y(f), M(f))) - 1; };
+const mins = (t) => { const [h, m] = t.split(':'); return +h * 60 + +m; };
+const hhmm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const today = () => Math.floor(st.t / 1440);
+const fmt = (d) => `${DD(d)} ${MONTH[M(d)]}${Y(d) !== Y(today()) ? ' ' + Y(d) : ''}`;
+const rel = (d) => { const n = d - today(); return n === 0 ? 'сьогодні' : n === 1 ? 'завтра' : n === -1 ? 'вчора' : n > 0 ? `через ${nDays(n)}` : `${nDays(-n)} тому`; };
+
+const EMOJI = { pill: '💊', vaccine: '💉' };
+const DONE = { pill: 'Таблетку дали', vaccine: 'Вакцину зробили' };
+const st = { t: 0, prev: 0, me: 'Юра', view: 'home', cur: 0, items: [], sheet: null, f: null, sent: '', fresh: true };
+let undo = null, timer, pend = new Map();
+
+/* ---------- Повторення, як у Google Calendar ---------- */
+const nthOf = (d) => Math.ceil(DD(d) / 7);
+const isLast = (d) => DD(d) + 7 > monthLen(Y(d), M(d));
+function monthly(start, i, mode) {
+	if (mode === 'date') return addMonths(start, i);
+	const f = ymd(Y(start), M(start) + i, 1), w = wd(start);
+	if (mode === 'last') { const l = f + monthLen(Y(f), M(f)) - 1; return l - ((wd(l) - w + 7) % 7); }
+	return f + ((w - wd(f) + 7) % 7) + 7 * (nthOf(start) - 1);
+}
+/** Дні серії до upto включно. */
+function days(s, upto) {
+	const r = s.rec, out = [];
+	if (!r.freq) return [s.start];
+	const stop = (d) => d > upto || (r.end === 'until' && d > r.until) || (r.end === 'count' && out.length >= r.count);
+	for (let i = 0; i < 6000; i++) {
+		const k = i * r.n;
+		if (r.freq === 'week') {
+			for (const w of [...r.wd].sort()) { const d = monday(s.start) + 7 * k + w; if (d < s.start) continue; if (stop(d)) return out; out.push(d); }
+			if (monday(s.start) + 7 * k > upto) return out;
+		} else {
+			const d = r.freq === 'day' ? s.start + k : r.freq === 'month' ? monthly(s.start, k, r.mode) : addMonths(s.start, 12 * k);
+			if (stop(d)) return out;
+			out.push(d);
+		}
+	}
+	return out;
+}
+/** Події всіх серій між днями a і b, разом із переносами, скасуваннями й записами «дано». */
+function inst(a, b, only) {
+	const out = [];
+	for (const s of only ? [only] : st.items) {
+		const seen = new Set();
+		for (const d of days(s, b + 60)) (s.allday ? [null] : s.times).forEach((t, i) => {
+			const key = `${d}|${i}`, x = s.ex[key], dose = s.doses[key];
+			seen.add(key);
+			if (x === null && !dose) return;
+			const o = { s, key, orig: d, i, d: x ? x.d : d, t: x ? x.t : t, title: x?.title || s.title, booked: x?.booked, dose };
+			if (!dose && o.d < (s.from || 0)) return;
+			if (o.d >= a && o.d <= b) out.push(o);
+		});
+		// Записане не зникає, навіть якщо графік потім змінили.
+		for (const [key, dose] of Object.entries(s.doses)) if (!seen.has(key) && dose.d >= a && dose.d <= b) out.push({ s, key, orig: +key.split('|')[0], i: +key.split('|')[1], d: dose.d, t: null, title: s.title, dose, orphan: true });
+	}
+	return out.sort((x, y) => at(x) - at(y));
+}
+const at = (o) => o.d * 1440 + (o.t ? mins(o.t) : 0);
+/** Що треба дати зараз: остання подія серії, час якої настав, доки не настала наступна. */
+function pending() {
+	pend = new Map();
+	for (const s of st.items) {
+		const o = inst(today() - 1200, today(), s).filter((x) => at(x) <= st.t).at(-1);
+		if (!o || o.dose) continue;
+		const over = st.t - at(o);
+		if (s.rec.freq === 'day' && s.rec.n === 1 && over >= 1440) continue;
+		pend.set(s.id + '/' + o.key, { o, late: over >= 1440 });
+	}
+}
+const id = (o) => s_id(o.s.id, o.key), s_id = (a, b) => a + '/' + b;
+const status = (o) => { if (o.dose) return 'done'; const p = pend.get(id(o)); return p ? (p.late ? 'late' : 'due') : at(o) <= st.t ? 'miss' : 'plan'; };
+const get = (v) => { const [sid, key] = v.split('/'); const s = st.items.find((x) => x.id === +sid); return s && inst(0, today() + 5000, s).find((o) => o.key === key); };
+const soon = () => inst(today(), today() + 40).filter((o) => o.s.kind === 'vaccine' && !o.dose && !o.booked && at(o) > st.t && o.d - today() <= Math.max(0, ...o.s.notif) / 1440);
+const lastDose = (s) => Object.values(s.doses).reduce((m, x) => (!m || x.d >= m.d ? x : m), null);
+
+function rule(start, r) {
+	if (!r.freq) return 'не повторюється';
+	const many = r.n > 1 ? `кожні ${r.n} ${plural(r.n, UNIT[r.freq])}` : { day: 'щодня', week: 'щотижня', month: 'щомісяця', year: 'щороку' }[r.freq];
+	const g = FEM[wd(start)];
+	const on = r.freq === 'week' ? (r.wd.length === 1 ? ` в ${WD[r.wd[0]]}` : `: ${[...r.wd].sort().map((w) => WEEK[w]).join(', ')}`)
+		: r.freq === 'month' ? (r.mode === 'date' ? ` ${DD(start)} числа` : ` в ${r.mode === 'last' ? ['останній', 'останню'][g] : ORD[g][nthOf(start) - 1]} ${WD[wd(start)]}`)
+		: r.freq === 'year' ? ` ${DD(start)} ${MONTH[M(start)]}` : '';
+	return many + on + (r.end === 'until' ? `, до ${fmt(r.until)}` : r.end === 'count' ? `, ${r.count} ${plural(r.count, TIMES)}` : '');
+}
+
+/* ---------- Приклади ---------- */
+const REC = { freq: 'month', n: 1, wd: [0], mode: 'date', end: 'never', until: 0, count: 7 };
+function seed(kase) {
+	if (kase === 'empty') return [];
+	const mk = (sid, kind, title, start, rec, more = {}) => {
+		const s = { id: sid, kind, title, start: D(start), rec: { ...REC, wd: [wd(D(start))], ...rec }, allday: true, times: ['09:00'], notif: kind === 'vaccine' ? [20160, 1440] : [0], note: '', ex: {}, doses: {}, ...more };
+		let n = 0;
+		for (const d of days(s, today() - 1)) if (!(kase === 'late' && sid === 1 && d >= today() - 5)) (s.allday ? [0] : s.times).forEach((_, i) => (s.doses[`${d}|${i}`] = { d, t: s.allday ? null : s.times[i], who: n++ % 2 ? 'Юра' : 'Світлана', note: '' }));
+		return s;
+	};
+	const list = [
+		mk(1, 'pill', 'Від кліщів', { today: '2026-07-30', two: '2026-07-30', late: '2026-07-26' }[kase] || '2026-07-12', {}),
+		mk(2, 'pill', 'Від глистів', '2026-05-08', { n: 3 }),
+		mk(3, 'vaccine', 'Комплексна', '2025-02-20', { freq: 'year' }),
+		mk(4, 'vaccine', 'Від сказу', kase === 'vac' ? '2025-01-09' : '2025-03-06', { freq: 'year' })
+	];
+	if (kase === 'course' || kase === 'two') list.push(mk(5, 'pill', 'Антибіотик', '2026-12-28', { freq: 'day', end: 'count', count: 7 }, { allday: false, times: ['08:00', '20:00'] }));
+	return list;
+}
+
+/* ---------- Головна ---------- */
+const PEOPLE = ['Світлана', 'Юра'], WALKS = ['ранок', 'обід', 'вечір'];
+const walks = [[0, 1, 1, 1, 0, 0, 0], [0, 0, 0, 0, 0, 0, 1], [1, 0, 0, 0, 1, 0, 1]];
+function turn() {
+	const p = PEOPLE[walks[1][wd(today())]], mine = p === st.me;
+	return `<button class="turn${mine ? ' is-mine' : ''}" data-act="go" data-v="schedule"><span class="who-badge action${mine ? '' : ' other'}">${p[0]}</span>
+		<span class="turn-text"><span class="caption muted">Обід, ≈ 13:00</span><span class="action">${mine ? 'Твоя черга гуляти' : `Гуляє ${p}`}</span></span><span class="label ok to">Графік</span></button>`;
+}
+function schedule() {
+	return `<div class="topbar"><h1 class="title">Графік</h1><button class="btn label" data-act="go" data-v="home">Назад</button></div>
+	<p class="muted">Хто веде Рут у кожну прогулянку. Торкніться клітинки, щоб передати її іншому. Графік повторюється щотижня.</p>
+	<div class="grid"><span></span>${WEEK.map((d, i) => `<span class="day label${i === wd(today()) ? ' is-today' : ''}">${d}</span>`).join('')}
+	${WALKS.map((n, w) => `<span class="caption muted">${n}</span>` + WEEK.map((d, i) => `<button class="pick action p${walks[w][i]}" data-act="pass" data-v="${w}${i}" aria-label="${d}, ${n}: ${PEOPLE[walks[w][i]]}. Змінити">${PEOPLE[walks[w][i]][0]}</button>`).join('')).join('')}</div>`;
+}
+function chip() {
+	const now = [...pend.values()], near = soon(), n = now.length + near.length;
+	if (n > 1) return `<button class="chip label${now.some((p) => p.late) ? ' late' : ''}" data-act="go" data-v="health">💊 ${n} ${plural(n, ['справа', 'справи', 'справ'])}</button>`;
+	const o = now[0]?.o || near[0];
+	if (o) return `<button class="chip label${now[0]?.late ? ' late' : ''}" data-act="item" data-v="${id(o)}">${EMOJI[o.s.kind]} ${esc(o.title)}: ${now[0]?.late ? 'прострочено' : o.t && now[0] ? `о ${o.t}` : rel(o.d)}</button>`;
+	const g = inst(today() - 60, today() + 60).find((x) => x.dose?.d === today());
+	return g ? `<button class="chip label ok" data-act="item" data-v="${id(g)}">${EMOJI[g.s.kind]} дано, ${esc(g.dose.who)}</button>` : '';
+}
+function home() {
+	return `
+	<div class="topbar">
+		<div class="brand"><span class="logo-round"><img src="../../src/lib/assets/rutik-round.webp" alt="" /></span><h1 class="title">Рутік</h1></div>
+		<button class="avatar action${st.fresh ? ' has-new' : ''}" data-act="menu" aria-label="Акаунт${st.fresh ? ', є нове' : ''}">${st.me[0]}${st.fresh ? '<span class="dot"></span>' : ''}</button>
+	</div>
+	<section class="hero"><div class="label">Остання прогулянка</div><div class="time">08:12</div><div class="caption">сьогодні, Світлана, 💦💦 💩</div></section>
+	${turn()}
+	<p class="title">Малявка не пісяна<br />2 години 35 хвилин</p>
+	<section>
+		<div class="day-head"><h2 class="label muted">Сьогодні 1 з 3</h2>${chip()}</div>
+		<div class="cells">
+			<div class="cell"><span class="action">08:12</span><span class="caption muted">Світлана</span><span>💦💦 💩</span></div>
+			<div class="cell is-empty"><span class="action">≈ 13:00</span><span class="caption">очікуємо</span></div>
+			<div class="cell is-empty"><span class="action">≈ 19:30</span><span class="caption">очікуємо</span></div>
+		</div>
+	</section>
+	<div class="add">
+		${[['💦 пісь', 2], ['💩 как', 1]].map(([t, n]) => `<div class="stepper"><span>${t}</span><span class="count action"><i>−</i><b>${n}</b><i>+</i></span></div>`).join('')}
+		<button class="btn btn-primary action" data-act="walk">Рутік вигуляна</button>
+	</div>`;
+}
+
+/* ---------- Календар ---------- */
+function agenda() {
+	const all = inst(st.cur, st.cur + 400), by = [...new Set(all.map((o) => o.d))].slice(0, 45);
+	if (!all.length) return '<div class="empty"><p class="title">Подій немає</p><p class="muted">Додайте таблетку чи вакцину кнопкою «+».</p></div>';
+	let m = `${MONTHS[M(st.cur)]} ${Y(st.cur)}`; // місяць уже названо в навігації
+	return `<div class="agenda">${by.map((d) => {
+		const key = `${MONTHS[M(d)]} ${Y(d)}`, head = key !== m ? `<h2 class="action">${key}</h2>` : ''; m = key;
+		return `${head}<div class="aday"><div class="dcol caption">${WEEK[wd(d)]}<span class="num action${d === today() ? ' now' : ''}">${DD(d)}</span></div><div class="alist">${all.filter((o) => o.d === d).map(line).join('')}</div></div>`;
+	}).join('')}</div>`;
+}
+function line(o) {
+	const s = status(o), sub = o.dose ? `дано, ${o.dose.who}` : s === 'late' ? `прострочено ${nDays(today() - o.d)}` : s === 'miss' ? 'не дано' : `${s === 'due' ? (o.d < today() ? 'вчора, ' : '') + 'час дати' : o.t ? '' : rel(o.d)}${o.booked ? `${o.t ? '' : ', '}записані до лікаря` : ''}`;
+	const check = s === 'due' || s === 'late' ? `<button class="check" data-act="give" data-v="${id(o)}" aria-label="${DONE[o.s.kind]}: ${esc(o.title)}"></button>` : o.dose ? '<span class="check on" aria-hidden="true">✓</span>' : '';
+	return `<div class="line ${s}"><button class="ltext" data-act="item" data-v="${id(o)}"><span class="body-strong">${EMOJI[o.s.kind]} ${esc(o.title)}</span><span class="caption">${esc([o.t, sub].filter(Boolean).join(', '))}</span></button>${check}</div>`;
+}
+function health() {
+	const late = [...pend.values()].filter((p) => p.o.d < today()), c = st.cur;
+	return `<div class="topbar"><h1 class="title">Здоров’я</h1><button class="btn label" data-act="go" data-v="home">Назад</button></div>
+	<div class="nav"><button class="arrow" data-act="move" data-v="-1" aria-label="Попередній місяць">‹</button><span class="body-strong">${MONTHS[M(c)]} ${Y(c)}</span><button class="arrow" data-act="move" data-v="1" aria-label="Наступний місяць">›</button></div>
+	${late.length ? `<div class="alist">${late.map((p) => line(p.o)).join('')}</div>` : ''}
+	${agenda()}`;
+}
+
+/* ---------- Шторки ---------- */
+const cancel = '<button class="link" data-act="close">Скасувати</button>';
+const NOTIF = [0, 30, 60, 1440, 10080, 20160];
+const ntext = (n, allday) => ({ 0: allday ? 'того ж дня о 09:00' : 'у момент події', 30: 'за 30 хвилин', 60: 'за годину', 1440: 'за день', 10080: 'за тиждень', 20160: 'за 2 тижні' })[n];
+const preset = (f) => { const r = f.rec; if (f.custom) return 'custom'; if (!r.freq) return 'none'; if (r.n > 1 || r.end !== 'never' || (r.freq === 'week' && (r.wd.length > 1 || r.wd[0] !== wd(f.start)))) return 'custom'; return r.freq === 'month' ? 'month-' + r.mode : r.freq; };
+const opts = (list, cur) => list.map(([v, t]) => `<option value="${v}"${String(v) === String(cur) ? ' selected' : ''}>${esc(t)}</option>`).join('');
+const modes = (d) => [['date', `${DD(d)} числа`], ...(nthOf(d) < 5 ? [['nth', `в ${ORD[FEM[wd(d)]][nthOf(d) - 1]} ${WD[wd(d)]}`]] : []), ...(isLast(d) ? [['last', `в ${['останній', 'останню'][FEM[wd(d)]]} ${WD[wd(d)]}`]] : [])];
+const sheets = {
+	menu: () => `<div class="action">${st.me}</div>
+		<button class="btn btn-block action" data-act="go" data-v="health">Здоров’я${st.fresh ? '<span class="new-tag">нове</span>' : ''}</button>
+		<button class="btn btn-block action" data-act="close">Сам удома</button>
+		<button class="btn btn-block action" data-act="close">Історія</button>
+		<button class="btn btn-block action" data-act="close">Вийти</button>${cancel}`,
+	item: ({ v }) => {
+		const o = get(v), s = status(o), k = o.s.kind;
+		let main = '';
+		if (o.dose) main = `<button class="btn btn-block" data-act="ungive" data-v="${v}">Зняти позначку</button>`;
+		else if (s === 'due' || s === 'late') main = `<button class="btn btn-primary action" data-act="give" data-v="${v}">${DONE[k]}</button>${k === 'pill' && o.s.allday ? `<button class="btn btn-block" data-act="rec" data-v="${v}">Дали іншого дня</button>` : ''}`;
+		else main = `${k === 'vaccine' && !o.booked ? `<button class="btn btn-primary action" data-act="book" data-v="${v}">Записалися до лікаря</button>` : ''}<button class="btn btn-block" data-act="rec" data-v="${v}">${DONE[k]}${s === 'plan' ? ' раніше' : ''}</button>`;
+		return `<div><div class="title">${EMOJI[k]} ${esc(o.title)}</div><div>${WEEK[wd(o.d)]}, ${fmt(o.d)}${o.t ? `, ${o.t}` : ''}</div><div class="caption muted">${o.orphan ? 'за попереднім графіком' : rule(o.s.start, o.s.rec)}</div></div>
+		<div class="fact"><div class="body-strong${s === 'late' ? ' late' : ''}">${o.dose ? `Дано ${fmt(o.dose.d)}, ${esc(o.dose.who)}` : { late: `Прострочено ${nDays(today() - o.d)}`, due: 'Час дати', miss: 'Не дано', plan: o.booked ? `Записані до лікаря, ${rel(o.d)}` : rel(o.d)[0].toUpperCase() + rel(o.d).slice(1) }[s]}</div>
+			${o.dose?.note ? `<div class="caption">${esc(o.dose.note)}</div>` : ''}<div class="caption muted">Нагадати: ${o.s.notif.map((n) => ntext(n, o.s.allday)).join(', ') || 'ні'}</div>${o.s.note ? `<div class="caption">${esc(o.s.note)}</div>` : ''}</div>
+		${main}${o.orphan ? '' : `<div class="two"><button class="btn" data-act="edit" data-v="${v}">Змінити</button><button class="btn btn-danger" data-act="del" data-v="${v}">Видалити</button></div>`}<button class="link" data-act="close">Закрити</button>`;
+	},
+	rec: ({ v, d, note, other }) => {
+		const o = get(v), l = lastDose(o.s);
+		return `<div class="title">${DONE[o.s.kind]}: ${esc(o.title.toLowerCase())}</div>
+		<div class="field"><span class="label">Коли</span><div class="seg">${[[today(), 'сьогодні'], [today() - 1, 'вчора']].map(([x, t]) => `<button data-act="rday" data-v="${x}" aria-pressed="${!other && d === x}">${t}</button>`).join('')}<button data-act="rday" data-v="other" aria-pressed="${!!other}">інший день</button></div>
+		${other ? `<input type="date" data-in="rday" aria-label="Дата" max="${iso(today())}" value="${iso(d)}" />` : ''}</div>
+		${o.s.kind === 'vaccine' ? `<label class="field"><span class="label">Клініка, серія вакцини (необов’язково)</span><input data-in="note" value="${esc(note)}" /></label>` : ''}
+		${at(o) > st.t && l ? `<p class="warn">Минулу записано ${fmt(l.d)}, ${esc(l.who)}. За графіком ця аж ${fmt(o.d)}${o.t ? ` о ${o.t}` : ''}. Перевірте, чи це не повтор.</p>` : ''}
+		<button class="btn btn-primary action" data-act="save">Записати</button>${cancel}`;
+	},
+	shift: ({ to, next, late }) => `<div class="title">Наступна дата</div><p>Дали на ${nDays(Math.abs(late))} ${late > 0 ? 'пізніше' : 'раніше'}, ніж за графіком. Коли давати наступну?</p>
+		<button class="btn btn-block" data-act="close">За графіком: ${fmt(next)}</button>
+		<button class="btn btn-block" data-act="shift">Відлічити від сьогоднішньої: ${fmt(to)}</button>`,
+	book: ({ v, d, t }) => `<div class="title">Записалися до лікаря</div><p class="muted">Перенесе лише цю подію. Наступні лишаться за графіком.</p>
+		<div class="two"><label class="field"><span class="label">День</span><input type="date" data-in="bday" min="${iso(today())}" value="${iso(d)}" /></label><label class="field"><span class="label">Час</span><input type="time" data-in="btime" value="${t}" /></label></div>
+		<button class="btn btn-primary action" data-act="savebook">Зберегти</button>${cancel}`,
+	scope: ({ what, only }) => `<div class="title">${what === 'del' ? 'Видалити повторювану подію' : 'Змінити повторювану подію'}</div>
+		${only ? '<button class="btn btn-block" data-act="scope" data-v="this">Лише ця подія</button>' : ''}
+		<button class="btn btn-block" data-act="scope" data-v="next">Ця й усі наступні</button>
+		<button class="btn btn-block" data-act="scope" data-v="all">Усі події</button>
+		${what === 'del' ? '<p class="caption muted">«Усі події» видалить і записи про вже дане.</p>' : '<p class="caption muted">Записи про вже дане не зміняться.</p>'}${cancel}`,
+	form: () => {
+		const f = st.f, r = f.rec, p = preset(f), g = (key, list) => `<div class="seg">${list.map(([v, t]) => `<button data-act="set" data-k="${key}" data-v="${v}" aria-pressed="${f[key] === v}">${t}</button>`).join('')}</div>`;
+		return `<div class="title">${f.v ? 'Змінити подію' : 'Нова подія'}</div>
+		<label class="field"><span class="label">Назва</span><input data-in="title" value="${esc(f.title)}" placeholder="${f.kind === 'pill' ? 'Від кліщів' : 'Від сказу'}" /></label>
+		${g('kind', [['pill', '💊 таблетка'], ['vaccine', '💉 вакцина']])}
+		<label class="field"><span class="label">Дата</span><input type="date" data-ch="start" value="${iso(f.start)}" /></label>
+		<div class="field"><span class="label">Час (необов’язково)</span>${f.times.map((t, i) => `<div class="rowx"><input type="time" data-ch="time" data-i="${i}" value="${t}" aria-label="Час ${i + 1}" /><button class="arrow" data-act="deltime" data-v="${i}" aria-label="Прибрати час">×</button></div>`).join('')}
+			${f.times.length < 4 ? '<button class="link label" data-act="addtime">' + (f.times.length ? 'Додати ще час того ж дня' : 'Додати час') + '</button>' : ''}</div>
+		<label class="field"><span class="label">Повторення</span><select data-ch="preset">${opts([['none', 'Не повторювати'], ['day', 'Щодня'], ['week', `Щотижня в ${WD[wd(f.start)]}`], ...modes(f.start).map(([v, t]) => ['month-' + v, `Щомісяця ${t}`]), ['year', `Щороку ${DD(f.start)} ${MONTH[M(f.start)]}`], ['custom', 'Налаштувати…']], p)}</select></label>
+		${p === 'custom' ? `<div class="fact custom">
+			<div class="field"><span class="label">Повторювати кожні</span><div class="rowx"><input type="number" inputmode="numeric" min="1" max="99" data-ch="n" value="${r.n}" aria-label="Інтервал" /><select data-ch="freq" aria-label="Одиниця">${opts(Object.entries(UNIT).map(([k, w]) => [k, plural(r.n, w)]), r.freq)}</select></div></div>
+			${r.freq === 'week' ? `<div class="field"><span class="label">Повторювати в</span><div class="wds">${WEEK.map((w, i) => `<button class="label" data-act="wd" data-v="${i}" aria-pressed="${r.wd.includes(i)}">${w}</button>`).join('')}</div></div>` : ''}
+			${r.freq === 'month' ? `<label class="field"><span class="label">У який день</span><select data-ch="mode">${opts(modes(f.start), r.mode)}</select></label>` : ''}
+			<div class="field"><span class="label">Закінчення</span><select data-ch="end" aria-label="Закінчення">${opts([['never', 'ніколи'], ['until', 'у певний день'], ['count', 'після кількох разів']], r.end)}</select>
+			${r.end === 'until' ? `<input type="date" data-ch="until" aria-label="Останній день" min="${iso(f.start)}" value="${iso(r.until)}" />` : ''}${r.end === 'count' ? `<div class="rowx"><input type="number" inputmode="numeric" min="1" max="365" data-ch="count" aria-label="Скільки разів" value="${r.count}" /><span>${plural(r.count, f.times.length > 1 && !f.allday ? DAYS : TIMES)}</span></div>` : ''}</div></div>` : ''}
+		<div class="field"><span class="label">Сповіщення у Slack</span>${f.notif.map((n, i) => `<div class="rowx"><select data-ch="notif" data-i="${i}" aria-label="Сповіщення ${i + 1}">${opts(NOTIF.filter((x) => !f.allday || (x !== 30 && x !== 60)).map((x) => [x, ntext(x, f.allday)]), n)}</select><button class="arrow" data-act="delnotif" data-v="${i}" aria-label="Прибрати сповіщення">×</button></div>`).join('')}
+			<button class="link label" data-act="addnotif">Додати сповіщення</button></div>
+		<label class="field"><span class="label">Опис</span><input data-in="fnote" value="${esc(f.note)}" placeholder="Доза, з їжею чи без" /></label>
+		<div class="fact"><span class="caption muted">Найближчі дати</span><div class="body-strong">${days({ start: f.start, rec: r }, f.start + 5000).slice(0, 4).map(fmt).join(', ')}</div></div>
+		<button class="btn btn-primary action" data-act="saveform">Зберегти</button>${cancel}`;
+	}
+};
+
+/* ---------- Дії ---------- */
+function say(text, canUndo) {
+	$('toast').innerHTML = `<span>${esc(text)}</span>${canUndo ? '<button class="link" data-act="undo">Скасувати</button>' : ''}`;
+	$('toast').hidden = false;
+	clearTimeout(timer); timer = setTimeout(() => ($('toast').hidden = true), canUndo ? 7000 : 3500);
+}
+const snap = () => (undo = { items: JSON.stringify(st.items), sent: st.sent });
+const newId = () => Math.max(0, ...st.items.map((x) => x.id)) + 1;
+/** Суть правила без полів, які зараз ні на що не впливають: для порівняння «чи змінили повторення». */
+const core = (r) => JSON.stringify(r.freq ? [r.freq, r.n, r.freq === 'week' && [...r.wd].sort(), r.freq === 'month' && r.mode, r.end, r.end === 'until' && r.until, r.end === 'count' && r.count] : null);
+/** «Ця й усі наступні»: стара серія закінчується напередодні, нова починається з цієї події. */
+function split(s, orig, props) {
+	const before = days(s, orig - 1).length, n = JSON.parse(JSON.stringify(s)), sameRec = !props.rec || core(props.rec) === core(s.rec);
+	Object.assign(n, props, { id: newId(), ex: {}, doses: {} });
+	n.rec = { ...n.rec };
+	if (sameRec && n.rec.end === 'count') n.rec.count = Math.max(1, n.rec.count - before);
+	for (const [k, x] of Object.entries(s.doses)) if (+k.split('|')[0] >= orig) { n.doses[k] = x; delete s.doses[k]; }
+	if (before) s.rec = { ...s.rec, end: 'until', until: orig - 1 }; else st.items = st.items.filter((x) => x !== s);
+	st.items.push(n);
+}
+function record(o, d, note = '') {
+	snap();
+	o.s.doses[o.key] = { d, t: d === today() ? hhmm(st.t % 1440) : null, who: st.me, note };
+	const next = inst(o.d + 1, o.d + 5000, o.s).find((x) => !x.dose);
+	st.sent = `${EMOJI[o.s.kind]} ${o.title}: дано, ${st.me}.${next ? ` Наступна ${fmt(next.d)}.` : ''}`;
+	st.sheet = null;
+	const late = d - o.d, r = o.s.rec;
+	if (late && next && o.s.allday && ['day', 'month', 'year'].includes(r.freq) && !(r.freq === 'day' && r.n === 1) && r.mode === 'date') {
+		const to = r.freq === 'day' ? d + r.n : addMonths(d, r.n * (r.freq === 'year' ? 12 : 1));
+		if (to !== next.d) st.sheet = { type: 'shift', sid: o.s.id, orig: next.orig, next: next.d, to, late };
+	}
+	say('Записано.', true);
+}
+function blank(d) { return { v: null, kind: 'pill', title: '', start: d, allday: true, times: [], rec: { ...REC, wd: [wd(d)], until: d + 30 }, notif: [0], note: '', custom: false }; }
+function apply(scope) {
+	const f = st.f, o = get(f.v), s = o.s, times = f.allday ? ['09:00'] : [...f.times].sort();
+	const p = { kind: f.kind, title: f.title.trim(), allday: f.allday, times, notif: f.notif, note: f.note, rec: f.rec };
+	snap();
+	if (scope === 'this') s.ex[o.key] = { d: f.start, t: f.allday ? null : times[o.i] ?? times[0], title: p.title, booked: o.booked };
+	else if (scope === 'next') split(s, o.orig, { ...p, start: f.start, from: 0 });
+	else {
+		const delta = f.start - o.d, moved = delta || JSON.stringify([core(s.rec), s.times, s.allday]) !== JSON.stringify([core(p.rec), p.times, p.allday]);
+		// Змінили крок повторення: відлік від цієї події (або від ще не даної), щоб прострочене не зникло.
+		const step = (r) => core({ ...r, end: 'never' }), restep = step(s.rec) !== step(p.rec), own = [...pend.values()].find((x) => x.o.s === s);
+		if (moved) { s.from = own ? Math.min(today(), own.o.d + Math.min(0, delta)) : today(); s.ex = {}; }
+		s.start = restep ? Math.min(f.start, own ? own.o.d + delta : f.start) : s.start + delta;
+		Object.assign(s, p);
+	}
+	st.sheet = null; say('Зміни збережено.', true);
+}
+const A = {
+	pass(v) { walks[+v[0]][+v[1]] ^= 1; say(`Збережено: ${WEEK[+v[1]]}, ${WALKS[+v[0]]}, ${PEOPLE[walks[+v[0]][+v[1]]]}`); },
+	go(v) { st.view = v; if (v === 'health') st.fresh = false; st.sheet = null; st.cur = today(); $('screen').scrollTop = 0; },
+	menu() { st.sheet = { type: 'menu' }; },
+	close() { st.sheet = null; },
+	walk() { say('У цьому прототипі прогулянки не записуються.'); },
+	move(v) { st.cur = ymd(Y(st.cur), M(st.cur) + +v, 1); $('screen').scrollTop = 0; },
+	item(v) { st.sheet = { type: 'item', v }; },
+	give(v) { const o = get(v); if (o.s.kind === 'vaccine') return A.rec(v); record(o, today()); },
+	ungive(v) { snap(); const o = get(v); delete o.s.doses[o.key]; st.sheet = null; say('Позначку знято.', true); },
+	rec(v) { st.sheet = { type: 'rec', v, d: today(), note: '' }; },
+	rday(v) { st.sheet.other = v === 'other'; st.sheet.d = v === 'other' ? today() - 2 : +v; },
+	save() { const s = st.sheet; record(get(s.v), s.d, s.note.trim()); },
+	shift() { const x = st.sheet, s = st.items.find((i) => i.id === x.sid); split(s, x.orig, { start: x.to }); st.sheet = null; say(`Наступна ${fmt(x.to)}, далі від неї.`, true); },
+	book(v) { const o = get(v); st.sheet = { type: 'book', v, d: Math.max(o.d, today()), t: '10:00' }; },
+	savebook() { const x = st.sheet, o = get(x.v); snap(); o.s.ex[o.key] = { d: x.d, t: x.t || null, title: o.title, booked: true }; st.sheet = null; say(`Візит ${fmt(x.d)}${x.t ? ` о ${x.t}` : ''}.`, true); },
+	new() { st.f = blank(today()); st.sheet = { type: 'form' }; },
+	edit(v) { const o = get(v), s = o.s; st.f = { v, kind: s.kind, title: o.title, start: o.d, allday: !o.t, times: !o.t ? [] : o.booked ? [o.t] : [...s.times], rec: JSON.parse(JSON.stringify({ ...s.rec, until: s.rec.until || o.d + 30 })), notif: [...s.notif], note: s.note, custom: false }; st.sheet = { type: 'form' }; },
+	set(v, b) { const f = st.f; f[b.dataset.k] = v; if (b.dataset.k === 'kind' && !f.v) { f.notif = v === 'vaccine' ? [20160, 1440] : [0]; f.rec.freq = v === 'vaccine' ? 'year' : 'month'; f.custom = false; } },
+	wd(v) { const r = st.f.rec, w = +v; if (!r.wd.includes(w)) r.wd.push(w); else if (r.wd.length > 1) r.wd = r.wd.filter((x) => x !== w); },
+	addtime() { const t = st.f.times; st.f.allday = false; t.push(!t.length ? '09:00' : hhmm((mins(t.at(-1)) + (t.length === 1 ? 720 : 240)) % 1440)); },
+	deltime(v) { const f = st.f; f.times.splice(+v, 1); f.allday = !f.times.length; if (f.allday) f.notif = f.notif.map((n) => (n === 30 || n === 60 ? 0 : n)); },
+	addnotif() { const f = st.f; f.notif.push(NOTIF.find((n) => !f.notif.includes(n) && (!f.allday || (n !== 30 && n !== 60))) ?? 0); },
+	delnotif(v) { st.f.notif.splice(+v, 1); },
+	saveform() {
+		const f = st.f;
+		if (!f.title.trim()) return say('Впишіть назву.');
+		if (!f.allday && new Set(f.times).size < f.times.length) return say('Два однакові часи. Змініть один із них.');
+		if (f.rec.end === 'until' && f.rec.until < f.start) return say('Повторення закінчується раніше, ніж починається.');
+		f.notif = [...new Set(f.notif)];
+		if (!f.v) {
+			snap();
+			st.items.push({ id: newId(), kind: f.kind, title: f.title.trim(), start: f.start, rec: f.rec, allday: f.allday, times: f.allday ? ['09:00'] : [...f.times].sort(), notif: f.notif, note: f.note, ex: {}, doses: {} });
+			st.sheet = null; st.view = 'health'; return say('Додано.', true);
+		}
+		if (!get(f.v).s.rec.freq) return apply('all');
+		st.sheet = { type: 'scope', what: 'edit', only: core(f.rec) === core(get(f.v).s.rec) };
+	},
+	del(v) { const o = get(v); if (o.s.rec.freq) { st.sheet = { type: 'scope', what: 'del', only: true, v }; return; } snap(); st.items = st.items.filter((x) => x !== o.s); st.sheet = null; say('Видалено.', true); },
+	scope(v) {
+		if (st.sheet.what === 'edit') return apply(v);
+		const o = get(st.sheet.v), s = o.s; snap();
+		if (v === 'this') { s.ex[o.key] = null; delete s.doses[o.key]; }
+		else if (v === 'next' && days(s, o.orig - 1).length) { s.rec = { ...s.rec, end: 'until', until: o.orig - 1 }; for (const k of Object.keys(s.doses)) if (+k.split('|')[0] >= o.orig) delete s.doses[k]; }
+		else st.items = st.items.filter((x) => x !== s);
+		st.sheet = null; say('Видалено.', true);
+	},
+	undo() { st.items = JSON.parse(undo.items); st.sent = undo.sent; st.sheet = null; $('toast').hidden = true; },
+	skip(v) { st.prev = st.t; st.t = +v ? (today() + +v) * 1440 + 540 : st.t + 240; st.cur = today(); st.sent = ''; st.sheet = null; $('toast').hidden = true; }
+};
+/** Зміна поля форми, після якої форму треба перемалювати. */
+function change(k, el) {
+	const f = st.f, r = f.rec, v = el.value, i = +el.dataset.i;
+	if (k === 'start' && v) { const old = f.start; f.start = D(v); if (r.wd.length === 1 && r.wd[0] === wd(old)) r.wd = [wd(f.start)]; if (!modes(f.start).some(([m]) => m === r.mode)) r.mode = 'date'; if (r.until < f.start) r.until = f.start + 30; }
+	if (k === 'time' && v) f.times[i] = v;
+	if (k === 'preset') { f.custom = v === 'custom'; if (v === 'custom') { if (!r.freq) r.freq = 'week'; } else { const [q, m] = v.split('-'); Object.assign(r, { freq: q === 'none' ? null : q, mode: m || 'date', n: 1, end: 'never', wd: [wd(f.start)] }); } }
+	if (k === 'n' || k === 'count') r[k] = Math.min(+el.max, Math.max(1, Math.floor(+v) || 1));
+	if (['freq', 'mode', 'end'].includes(k)) { r[k] = v; f.custom = true; }
+	if (k === 'until' && v) r.until = D(v);
+	if (k === 'notif') f.notif[i] = +v;
+}
+
+function slack() {
+	const out = [];
+	for (const o of inst(today() - 40, today() + 40)) if (!o.dose) for (const n of o.s.notif) {
+		const at0 = o.d * 1440 + (o.t ? mins(o.t) : 540) - n;
+		if (at0 > st.prev && at0 <= st.t && !(o.booked && n > 1440)) out.push([at0, `${EMOJI[o.s.kind]} ${o.title}: ${n >= 1440 ? `${n === 1440 ? 'завтра' : ntext(n)}, ${fmt(o.d)}` : fmt(o.d)}${o.t ? ` о ${o.t}` : ''}.${n > 1440 ? ' Час записатися до лікаря.' : ''}`]);
+	}
+	const text = out.sort((a, b) => a[0] - b[0]).slice(-4).map((x) => x[1]);
+	for (const { o, late } of pend.values()) if (late) text.push(`${EMOJI[o.s.kind]} ${o.title}: досі не дано, прострочено ${nDays(today() - o.d)}.`);
+	if (st.sent) text.push(st.sent);
+	$('slack').innerHTML = (text.length ? text : ['Нічого не надсилається.']).map((t) => `<div class="slack">${esc(t)}</div>`).join('');
+	$('c-now').textContent = `Зараз ${fmt(today())}, ${hhmm(st.t % 1440)}`;
+}
+function render() {
+	pending();
+	$('screen').innerHTML = { home, health, schedule }[st.view]();
+	$('screen').classList.toggle('cal', st.view === 'health');
+	$('fab').hidden = st.view !== 'health' || !!st.sheet;
+	$('back').hidden = !st.sheet;
+	const y = $('sheet').scrollTop, same = $('sheet').dataset.type === st.sheet?.type;
+	$('sheet').innerHTML = st.sheet ? sheets[st.sheet.type](st.sheet) : '';
+	$('sheet').dataset.type = st.sheet?.type || '';
+	$('sheet').scrollTop = same ? y : 0;
+	slack();
+}
+document.addEventListener('click', (e) => {
+	if (e.target.id === 'back') { st.sheet = null; return render(); }
+	const b = e.target.closest('[data-act]');
+	if (!b) return;
+	A[b.dataset.act](b.dataset.v, b);
+	render();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && st.sheet) { st.sheet = null; render(); } });
+document.addEventListener('input', (e) => {
+	const k = e.target.dataset.in, v = e.target.value;
+	if (k === 'title') st.f.title = v;
+	if (k === 'fnote') st.f.note = v;
+	if (k === 'note') st.sheet.note = v;
+	if (k === 'bday' && v) st.sheet.d = D(v);
+	if (k === 'btime') st.sheet.t = v;
+});
+document.addEventListener('change', (e) => {
+	if (e.target.dataset.ch) { change(e.target.dataset.ch, e.target); render(); }
+	if (e.target.dataset.in === 'rday' && e.target.value) { st.sheet.d = Math.min(today(), D(e.target.value)); render(); }
+	if (e.target.id === 'c-me') { st.me = e.target.value; render(); }
+	if (e.target.id === 'c-case') load(e.target.value);
+});
+// Горизонтальний свайп гортає календар.
+let tx = 0, ty = 0;
+$('screen').addEventListener('touchstart', (e) => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+$('screen').addEventListener('touchend', (e) => { const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty; if (st.view === 'health' && Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) { A.move(dx < 0 ? 1 : -1); render(); } });
+function load(kase) {
+	st.t = D('2026-12-30') * 1440 + 540; st.prev = st.t - 120; st.cur = today();
+	Object.assign(st, { items: seed(kase), sheet: null, sent: '' });
+	$('toast').hidden = true; render();
+}
+$('c-case').value = 'today'; $('c-me').value = 'Юра';
+load('today');
+}
+</script>
+</body>
+</html>

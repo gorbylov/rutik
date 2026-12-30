@@ -10,7 +10,7 @@ export async function resetDb(): Promise<void> {
 		await migrate();
 		migrated = true;
 	}
-	await db.execute(sql`TRUNCATE users, sessions, walks, home_accidents, reminders_sent, game_scores, walk_schedule, training_state, training_sessions, training_checks, training_cues RESTART IDENTITY CASCADE`);
+	await db.execute(sql`TRUNCATE users, sessions, walks, home_accidents, reminders_sent, game_scores, walk_schedule, training_state, training_sessions, training_checks, training_cues, health_items, health_overrides, health_doses, health_reminders_sent RESTART IDENTITY CASCADE`);
 }
 
 export async function addUser(email: string, displayName: string): Promise<number> {

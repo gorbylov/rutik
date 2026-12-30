@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, serial, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import type { Rec } from '../../health/types';
 import type { Exit } from '../../training/types';
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
@@ -146,4 +147,80 @@ export const trainingCues = pgTable(
 		total: integer('total').notNull()
 	},
 	(t) => [check('training_cues_ok_le_total', sql`${t.ok} <= ${t.total}`)]
+);
+
+/** Серії таблеток і вакцин. Дати й години місцеві, без поясу. */
+export const healthItems = pgTable(
+	'health_items',
+	{
+		id: serial('id').primaryKey(),
+		kind: text('kind').$type<'pill' | 'vaccine'>().notNull(),
+		title: text('title').notNull(),
+		note: text('note').notNull(),
+		startDate: date('start_date', { mode: 'string' }).notNull(),
+		times: jsonb('times').$type<string[]>().notNull(),
+		/** null — без повторення. */
+		rec: jsonb('rec').$type<Rec>(),
+		notify: jsonb('notify').$type<number[]>().notNull(),
+		activeFrom: date('active_from', { mode: 'string' }),
+		/** Місцевий 'YYYY-MM-DDTHH:MM'. */
+		continuedAt: text('continued_at'),
+		createdAt: ts('created_at').notNull(),
+		updatedAt: ts('updated_at').notNull()
+	},
+	(t) => [check('health_items_kind', sql`${t.kind} in ('pill', 'vaccine')`)]
+);
+
+const healthItemId = () => integer('item_id').notNull().references(() => healthItems.id, { onDelete: 'cascade' });
+
+export const healthOverrides = pgTable(
+	'health_overrides',
+	{
+		itemId: healthItemId(),
+		keyDate: date('key_date', { mode: 'string' }).notNull(),
+		keyIdx: smallint('key_idx').notNull(),
+		cancelled: boolean('cancelled').notNull(),
+		date: date('date', { mode: 'string' }).notNull(),
+		time: text('time'),
+		title: text('title').notNull(),
+		booked: boolean('booked').notNull()
+	},
+	(t) => [
+		primaryKey({ columns: [t.itemId, t.keyDate, t.keyIdx] }),
+		check('health_overrides_key_idx_range', sql`${t.keyIdx} between 0 and 3`)
+	]
+);
+
+export const healthDoses = pgTable(
+	'health_doses',
+	{
+		itemId: healthItemId(),
+		keyDate: date('key_date', { mode: 'string' }).notNull(),
+		keyIdx: smallint('key_idx').notNull(),
+		givenDate: date('given_date', { mode: 'string' }).notNull(),
+		userId: integer('user_id').notNull().references(() => users.id),
+		note: text('note').notNull(),
+		createdAt: ts('created_at').notNull()
+	},
+	(t) => [
+		primaryKey({ columns: [t.itemId, t.keyDate, t.keyIdx] }),
+		check('health_doses_key_idx_range', sql`${t.keyIdx} between 0 and 3`)
+	]
+);
+
+export const healthRemindersSent = pgTable(
+	'health_reminders_sent',
+	{
+		itemId: healthItemId(),
+		keyDate: date('key_date', { mode: 'string' }).notNull(),
+		keyIdx: smallint('key_idx').notNull(),
+		/** Місцевий час події 'YYYY-MM-DDTHH:MM': перенесена подія нагадає знову. */
+		dueAt: text('due_at').notNull(),
+		reminder: text('reminder').notNull(),
+		sentAt: ts('sent_at').notNull()
+	},
+	(t) => [
+		primaryKey({ columns: [t.itemId, t.keyDate, t.keyIdx, t.dueAt, t.reminder] }),
+		check('health_reminders_sent_key_idx_range', sql`${t.keyIdx} between 0 and 3`)
+	]
 );

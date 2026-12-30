@@ -141,14 +141,17 @@
 		{/if}
 	</section>
 
-	<a class="turn" class:is-mine={data.turn.mine && !late} class:is-late={late} href="/schedule">
-		{#if data.turn.name}<PersonBadge name={data.turn.name} mine={data.turn.mine} ground={!data.turn.mine} />{/if}
-		<span class="turn-text" role="status">
-			<span class="caption muted">{data.turn.when}, {late ? 'вже час' : `≈ ${data.turn.time}`}</span>
-			<span class="action who">{data.turn.mine ? 'Твоя черга гуляти' : data.turn.name ? `Гуляє ${data.turn.name}` : 'Черга не призначена'}</span>
-		</span>
-		<span class="label to">Графік</span>
-	</a>
+	<!-- З увімкненим перемикачем «вдома» рядка черги й позначки здоров'я немає: форма вища, а це лише переходи. -->
+	{#if !home}
+		<a class="turn" class:is-mine={data.turn?.mine && !late} class:is-late={late} href="/schedule">
+			{#if data.turn}<PersonBadge name={data.turn.name} mine={data.turn.mine} ground={!data.turn.mine} />{/if}
+			<span class="turn-text" role="status">
+				<span class="caption muted">{data.nextSlot.when}, {late ? 'вже час' : `≈ ${data.nextSlot.time}`}</span>
+				<span class="action who">{!data.turn ? 'Черга не призначена' : data.turn.mine ? 'Твоя черга гуляти' : `Гуляє ${data.turn.name}`}</span>
+			</span>
+			<span class="label to">Графік</span>
+		</a>
+	{/if}
 
 	<p class="title" class:late>
 		{#if sincePee}
@@ -161,7 +164,7 @@
 	<section>
 		<div class="day-head">
 			<h2 class="label muted">Сьогодні {data.walkCount} з 3</h2>
-			{#if chip}
+			{#if chip && !home}
 				{#if chip.key && data.health.event}
 					{@const event = data.health.event}
 					<button type="button" class="chip label {chip.tone}" onclick={() => (healthTarget = { mode: 'event', event })}>

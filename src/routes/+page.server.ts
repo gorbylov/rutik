@@ -16,7 +16,7 @@ import { slackAccidentText } from '#lib/walks/accidents.ts';
 import { dayCells } from '#lib/walks/cells.ts';
 import { nextWalk } from '#lib/walks/forecast.ts';
 import { ago, marksText, slackWalkText } from '#lib/walks/format.ts';
-import { turnOf, weekdayOf, whoOf } from '#lib/walks/schedule.ts';
+import { slotLabel, turnOf, weekdayOf, whoOf } from '#lib/walks/schedule.ts';
 import { addDays, dogDate, dogDayStart, fmtTime, slotOf, toLocalInput } from '#lib/walks/time.ts';
 import { DEFAULT_PEE_BY_SLOT } from '#lib/walks/types.ts';
 import type { Slot } from '#lib/walks/types.ts';
@@ -54,6 +54,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 	]);
 	const next = nextWalk(recent, now, s);
 	const turn = turnOf(cells, people, meId, next, today);
+	const time = fmtTime(next.at, s.tz);
 	const who = (slot: Slot) => whoOf(cells, people, meId, weekdayOf(today), slot);
 	const rows = new Map(recent.map((w) => [w.id, w]));
 	const last = recent.at(-1) ?? null;
@@ -65,7 +66,9 @@ export const load: PageServerLoad = async ({ locals }) => {
 		accidents: accidents.map((a) => toAccidentView(a, s)),
 		lastPeeAt: peeAt?.toISOString() ?? null,
 		nextAt: next.at.toISOString(),
-		turn: { ...turn, time: fmtTime(next.at, s.tz) },
+		// null, коли черга нічия: на цьому тримаються сторінки, відкриті до оновлення застосунку.
+		turn: turn && { ...turn, time },
+		nextSlot: { when: slotLabel(next, today), time },
 		// Форма запису відкривається зі звичним числом пісів для поточного часу доби.
 		defaultPee: DEFAULT_PEE_BY_SLOT[slotOf(now, s)],
 		maxLocalInput: toLocalInput(now, s.tz),

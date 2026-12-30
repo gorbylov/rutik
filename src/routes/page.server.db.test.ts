@@ -182,16 +182,17 @@ const fill = async (userId: number) => {
 };
 test('empty schedule: no turn, expected cells have no name', async () => {
 	const data = (await load(event(user))) as Home;
-	expect(data.turn).toMatchObject({ name: null, mine: false });
-	expect(data.turn.time).toMatch(/^\d{2}:\d{2}$/);
+	// null, а не об'єкт без імені: так стару відкриту сторінку оновлення даних не ламає.
+	expect(data.turn).toBeNull();
+	expect(data.nextSlot.time).toMatch(/^\d{2}:\d{2}$/);
+	expect(data.nextSlot.when).toMatch(/^(Завтра, )?(ранок|обід|вечір)$/i);
 	for (const c of data.cells) if (c.kind === 'expected') expect(c).toMatchObject({ who: null, mine: false });
 });
 test('my turn: turn and expected cells are mine', async () => {
 	await fill(user.id);
 	const data = (await load(event(user))) as Home;
-	expect(data.turn).toMatchObject({ name: 'Олена', mine: true });
-	expect(data.turn.time).toMatch(/^\d{2}:\d{2}$/);
-	expect(data.turn.when).toMatch(/^(Завтра, )?(ранок|обід|вечір)$/i);
+	expect(data.turn).toMatchObject({ name: 'Олена', mine: true, when: data.nextSlot.when, time: data.nextSlot.time });
+	expect(data.turn!.when).toMatch(/^(Завтра, )?(ранок|обід|вечір)$/i);
 	for (const c of data.cells) if (c.kind === 'expected') expect(c).toMatchObject({ who: 'Олена', mine: true });
 });
 test('partner\'s turn: named, not mine', async () => {

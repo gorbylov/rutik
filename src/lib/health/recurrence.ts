@@ -78,6 +78,9 @@ function resolve(s: Series, keyDate: string, keyIdx: number, ruled: Set<string>)
 	};
 }
 
+/** Порядок подій: дата, потім година; без години — перші. */
+export const sortKey = (o: Occurrence) => `${o.date} ${o.time ?? ''}`;
+
 /** Події з датою (після перенесення) у [from, to], за датою й часом; без часу — перші. */
 export function occurrences(list: Series[], from: string, to: string): Occurrence[] {
 	const out: Occurrence[] = [];
@@ -96,8 +99,7 @@ export function occurrences(list: Series[], from: string, to: string): Occurrenc
 			if (o && o.date >= from && o.date <= to) out.push(o);
 		}
 	}
-	const order = (o: Occurrence) => `${o.date} ${o.time ?? ''}`;
-	return out.sort((a, b) => order(a).localeCompare(order(b)));
+	return out.sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
 }
 
 export function findOccurrence(s: Series, key: Key): Occurrence | null {

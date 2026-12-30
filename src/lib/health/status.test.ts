@@ -87,9 +87,12 @@ describe('nextAfter and lastDose', () => {
 		const one = series({ start: '2026-12-28', rec: null });
 		expect(nextAfter(one, first(one))).toBeNull();
 	});
-	test('lastDose picks the latest record by givenAt', () => {
-		const late = dose('2026-07-30', { givenAt: '2026-09-01T10:00' });
-		expect(lastDose(series({ doses: [late, dose('2026-08-30')] }))).toBe(late);
+	test('lastDose goes by the day given, then by the time of the record', () => {
+		const last = dose('2026-08-30', { givenAt: '2026-08-30T09:00' });
+		const backfill = dose('2026-07-30', { givenAt: '2026-09-01T10:00' });
+		expect(lastDose(series({ doses: [last, backfill] }))).toBe(last);
+		const sameDay = dose('2026-09-30', { givenDate: '2026-08-30', givenAt: '2026-08-30T21:00' });
+		expect(lastDose(series({ doses: [sameDay, last] }))).toBe(sameDay);
 		expect(lastDose(series())).toBeNull();
 	});
 });
@@ -116,4 +119,54 @@ test('agenda from today keeps today in the days and reaches 400 days ahead', () 
 });
 test('one emoji per kind', () => {
 	expect(KIND_EMOJI).toEqual({ pill: '💊', vaccine: '💉' });
+});
+
+describe('a later event recorded early', () => {
+	const now = at('2026-12-30T09:00');
+	const early = (givenDate: string) => series({ start: '2026-12-01', doses: [dose('2027-01-01', { givenDate })] });
+	test('one time a day: the earlier one stops waiting, so no second pill is asked for', () => {
+		const s = early('2026-12-30');
+		expect(pendingOf(s, now)).toBeNull();
+		expect(statusOf(occurrences([s], '2026-12-01', '2026-12-01')[0], s, now)).toBe('missed');
+		expect(homeChip([s], now)).toMatchObject({ tone: 'done', text: '💊 дано, Юра' });
+		expect(pendingOf(early('2026-12-01'), now)).toBeNull();
+		expect(pendingOf({ ...s, times: ['08:00'] }, now)).toBeNull();
+	});
+	test('a record made before the pending date does not close it', () => {
+		expect(keyOf(pendingOf(early('2026-11-30'), now))).toBe('2026-12-01/0');
+	});
+	test('several times a day: the evening dose marked early keeps the morning one', () => {
+		const s = course({ doses: [dose('2026-12-28', { keyIdx: 1 })] });
+		expect(keyOf(pendingOf(s, at('2026-12-28T09:00')))).toBe('2026-12-28/0');
+	});
+});
+
+describe('home chip details', () => {
+	test('a timed dose from yesterday says so', () => {
+		expect(homeChip([course()], at('2026-12-29T00:15'))?.text).toBe('💊 Антибіотик: вчора о 22:30');
+	});
+	test('one near vaccine event per series, the nearest', () => {
+		const v = series({ kind: 'vaccine', title: 'Крапля', start: '2027-01-02', rec: rec({ freq: 'week', weekdays: [5] }), notify: [20160] });
+		expect(homeChip([v], at('2026-12-30T09:00'))).toEqual({ tone: 'plain', text: '💉 Крапля: через 3 дні', key: { seriesId: 1, keyDate: '2027-01-02', keyIdx: 0 } });
+	});
+	test('late, due and a near vaccine count together as late', () => {
+		const list = [
+			series({ id: 1, start: '2026-12-01' }),
+			series({ id: 2, start: '2026-12-30' }),
+			series({ id: 3, kind: 'vaccine', start: '2027-01-09', rec: null, notify: [20160] })
+		];
+		expect(homeChip(list, at('2026-12-30T09:00'))).toEqual({ tone: 'late', text: '💊 3 справи', key: null });
+	});
+});
+
+test('activeFrom hides earlier undone events from pending and the agenda', () => {
+	const s = series({ start: '2026-10-01', activeFrom: '2026-12-15' }), now = at('2026-12-30T09:00');
+	expect(pendingOf(s, now)).toBeNull();
+	expect(agenda([s], now, '2026-10').pinned).toEqual([]);
+	expect(agenda([s], now, '2026-10').days[0].date).toBe('2027-01-01');
+});
+test('agenda of a future month starts at its first day and keeps the overdue pinned', () => {
+	const a = agenda([series({ start: '2026-12-01' })], at('2026-12-30T09:00'), '2027-03');
+	expect(a.pinned.map((r) => r.o.date)).toEqual(['2026-12-01']);
+	expect([a.days[0].date, a.days[0].rows[0].status]).toEqual(['2027-03-01', 'plan']);
 });

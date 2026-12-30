@@ -2,7 +2,7 @@
 import { plural } from '../walks/format';
 import { addDays } from '../walks/time';
 import { daysBetween, nDays, relDay } from './dates';
-import { occurrences } from './recurrence';
+import { findOccurrence, occurrences, sortKey } from './recurrence';
 import type { Dose, Key, Kind, LocalNow, Occurrence, Series } from './types';
 
 export type Status = 'done' | 'due' | 'late' | 'missed' | 'plan';
@@ -26,16 +26,28 @@ const toMin = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slic
 /** Скільки хвилин тому настав момент; від'ємне, якщо він попереду. */
 const minutesSince = (date: string, time: string, now: LocalNow) => daysBetween(date, now.date) * DAY_MIN + now.min - toMin(time);
 const overdue = (o: Occurrence, now: LocalNow) => minutesSince(o.date, o.time ?? '00:00', now);
-const sortKey = (o: Occurrence) => `${o.date} ${o.time ?? ''}`;
 const sameKey = (a: Key, b: Key) => a.seriesId === b.seriesId && a.keyDate === b.keyDate && a.keyIdx === b.keyIdx;
 const keyOf = ({ seriesId, keyDate, keyIdx }: Key): Key => ({ seriesId, keyDate, keyIdx });
+
+/**
+ * Пізнішу подію записали вже після дати o: друга порція була б подвійною.
+ * Лише коли на день одна порція: вечірня, позначена заздалегідь, не закриває ранкову.
+ */
+function coveredByLater(s: Series, o: Occurrence): boolean {
+	if (s.times.length > 1) return false;
+	return s.doses.some((d) => {
+		if (d.givenDate < o.date) return false;
+		const x = findOccurrence(s, { seriesId: s.id, keyDate: d.keyDate, keyIdx: d.keyIdx });
+		return !!x && !x.orphan && sortKey(x) > sortKey(o);
+	});
+}
 
 /** Єдина подія серії, яка чекає: остання, час якої настав, якщо вона не дана. */
 export function pendingOf(s: Series, now: LocalNow): Occurrence | null {
 	const last = occurrences([s], addDays(now.date, -PENDING_LOOKBACK_DAYS), now.date)
 		.filter((o) => !o.orphan && overdue(o, now) >= 0)
 		.at(-1);
-	if (!last || last.dose) return null;
+	if (!last || last.dose || coveredByLater(s, last)) return null;
 	// Щоденна подія через добу вже не чекає, навіть остання в курсі.
 	if (s.rec?.freq === 'day' && s.rec.n === 1 && overdue(last, now) >= DAY_MIN) return null;
 	return last;
@@ -62,9 +74,10 @@ export function nextAfter(s: Series, o: Occurrence): Occurrence | null {
 	return null;
 }
 
-/** Остання подія із записом, за givenAt. */
+/** Остання дана порція: за днем, коли дали, потім за часом запису. */
 export function lastDose(s: Series): Dose | null {
-	return s.doses.reduce<Dose | null>((max, d) => (!max || d.givenAt > max.givenAt ? d : max), null);
+	const given = (d: Dose) => `${d.givenDate} ${d.givenAt}`;
+	return s.doses.reduce<Dose | null>((max, d) => (!max || given(d) > given(max) ? d : max), null);
 }
 
 function caption(o: Occurrence, status: Status, now: LocalNow): string {
@@ -96,13 +109,13 @@ export function agenda(list: Series[], now: LocalNow, month: string | null): Age
 	return { pinned, days };
 }
 
-/** Майбутні вакцини без візиту, для яких уже настало найраніше сповіщення. */
+/** Найближча майбутня вакцина серії без візиту, для якої вже настало найраніше сповіщення. */
 function vaccinesToBook(s: Series, now: LocalNow): Occurrence[] {
 	if (s.kind !== 'vaccine' || !s.notify.length) return [];
 	const lead = Math.max(...s.notify);
-	return occurrences([s], now.date, addDays(now.date, Math.ceil(lead / DAY_MIN) + 1)).filter(
-		(o) => !o.dose && !o.booked && overdue(o, now) < 0 && minutesSince(o.date, o.time ?? ALL_DAY_NOTIFY_TIME, now) >= -lead
-	);
+	return occurrences([s], now.date, addDays(now.date, Math.ceil(lead / DAY_MIN) + 1))
+		.filter((o) => !o.dose && !o.booked && overdue(o, now) < 0 && minutesSince(o.date, o.time ?? ALL_DAY_NOTIFY_TIME, now) >= -lead)
+		.slice(0, 1);
 }
 
 export function homeChip(list: Series[], now: LocalNow): Chip | null {
@@ -114,7 +127,8 @@ export function homeChip(list: Series[], now: LocalNow): Chip | null {
 	if (items.length > 1) return { tone, text: `${KIND_EMOJI.pill} ${plural(items.length, 'справа', 'справи', 'справ')}`, key: null };
 	if (items.length) {
 		const [o] = items;
-		const when = late ? 'прострочено' : o.time && pending.length ? `о ${o.time}` : relDay(o.date, now.date);
+		const clock = o.time && pending.length ? `${o.date < now.date ? 'вчора ' : ''}о ${o.time}` : null;
+		const when = late ? 'прострочено' : (clock ?? relDay(o.date, now.date));
 		return { tone, text: `${KIND_EMOJI[o.kind]} ${o.title}: ${when}`, key: keyOf(o) };
 	}
 

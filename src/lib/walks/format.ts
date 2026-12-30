@@ -23,7 +23,7 @@ export function marksLabel(w: Counts): string {
 	return `пісь: ${w.peeCount}, как: ${w.pooCount}`;
 }
 
-function plural(n: number, one: string, few: string, many: string): string {
+export function plural(n: number, one: string, few: string, many: string): string {
 	const d = n % 10;
 	const dd = n % 100;
 	const form = d === 1 && dd !== 11 ? one : d >= 2 && d <= 4 && (dd < 12 || dd > 14) ? few : many;

@@ -1,0 +1,15 @@
+// Типи розділу «Здоров'я»: таблетки й вакцини.
+export type Kind = 'pill' | 'vaccine';
+export type MonthMode = 'date' | 'nth' | 'last';
+export type End = { type: 'never' } | { type: 'until'; date: string } | { type: 'count'; count: number };
+/** weekdays: за зростанням, непорожній для week, інакше []. mode має значення лише для month. */
+export type Rec = { freq: 'day' | 'week' | 'month' | 'year'; n: number; weekdays: number[]; mode: MonthMode; end: End };
+export type SeriesInput = { kind: Kind; title: string; note: string; start: string; times: string[]; rec: Rec | null; notify: number[] };
+export type Override = { keyDate: string; keyIdx: number; cancelled: boolean; date: string; time: string | null; title: string; booked: boolean };
+/** givenAt — місцевий час самого запису 'YYYY-MM-DDTHH:MM'. */
+export type Dose = { keyDate: string; keyIdx: number; givenDate: string; givenAt: string; userId: number; userName: string; note: string };
+/** createdAt — місцевий 'YYYY-MM-DDTHH:MM'. */
+export type Series = SeriesInput & { id: number; activeFrom: string | null; createdAt: string; overrides: Override[]; doses: Dose[] };
+export type Key = { seriesId: number; keyDate: string; keyIdx: number };
+export type Occurrence = Key & { kind: Kind; title: string; date: string; time: string | null; booked: boolean; orphan: boolean; dose: Dose | null };
+export type LocalNow = { date: string; min: number };

@@ -27,7 +27,7 @@
 
 <StepTitle>{GIVEN_LABEL[o.kind]}: {o.title.toLowerCase()}</StepTitle>
 <form method="POST" action="?/healthGive" use:enhance={submit}>
-	<HealthKey of={event.key} />
+	<HealthKey of={event.occurrence} />
 	<div class="field">
 		<span class="label">Коли</span>
 		<Segments label="Коли" options={DAYS} value={day} onchange={(d) => (day = d)} />

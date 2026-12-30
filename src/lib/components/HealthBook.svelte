@@ -17,7 +17,7 @@
 <StepTitle>Записалися до лікаря</StepTitle>
 <p class="muted">Перенесе лише цю подію. Наступні лишаться за графіком.</p>
 <form method="POST" action="?/healthBook" use:enhance={submit}>
-	<HealthKey of={event.key} />
+	<HealthKey of={event.occurrence} />
 	<div class="two">
 		<label class="field"><span class="label">День</span><input type="date" name="date" min={today} max="2100-12-31" value={day} required /></label>
 		<label class="field"><span class="label">Час</span><input type="time" name="time" value="10:00" /></label>

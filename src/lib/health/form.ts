@@ -2,9 +2,9 @@
 import { plural } from '../walks/format';
 import { weekdayOf } from '../walks/schedule';
 import { addDays } from '../walks/time';
-import { movedRec, sameRule } from './edit';
+import { endless, movedRec, sameRule } from './edit';
 import { NOTIFY } from './input';
-import { daysFrom, monthModes, ruleText } from './recurrence';
+import { daysFrom, monthModes, ruleText, seriesDates } from './recurrence';
 import type { Kind, MonthMode, Rec, SeriesInput } from './types';
 
 export type Preset = 'none' | 'day' | 'week' | 'month-date' | 'month-nth' | 'month-last' | 'year' | 'custom';
@@ -133,21 +133,24 @@ export function nextTime(times: string[]): string {
 
 /** Чотири найближчі дати від обраної. */
 export function previewDates(f: SeriesInput, opened?: Opened): string[] {
-	if (!untouched(f, opened)) return daysFrom(f, f.start, PREVIEW_DATES);
-	if (!f.rec) return [f.start];
+	const { rec } = f;
+	// Інше закінчення відліку не міняє: дні йдуть від початку серії, якщо сама подія до нього встигає.
+	const sameDays = !!opened && f.start === opened.form.start && sameRule(endless(rec), endless(opened.form.rec));
+	const inRule = sameDays && !!rec && seriesDates({ start: opened.ruleStart, rec }, opened.keyDate).includes(opened.keyDate);
+	if (!inRule && !untouched(f, opened)) return daysFrom(f, f.start, PREVIEW_DATES);
+	if (!rec || !opened) return [f.start];
 	const after = opened.keyDate > f.start ? opened.keyDate : f.start;
-	return [f.start, ...daysFrom({ start: opened.ruleStart, rec: f.rec }, addDays(after, 1), PREVIEW_DATES - 1)];
+	return [f.start, ...daysFrom({ start: opened.ruleStart, rec }, addDays(after, 1), PREVIEW_DATES - 1)];
 }
 
 /**
  * Чи можна зберегти лише цю подію: те саме, що thisAllowed на сервері, але без серії.
- * opened — форма, з якою подію відкрили; ownTime — година самої події.
+ * opened — форма, з якою подію відкрили; others — години серії без години самої події.
  */
-export function thisOnly(opened: SeriesInput, ownTime: string | null, f: SeriesInput): boolean {
+export function thisOnly(opened: SeriesInput, others: string[], f: SeriesInput): boolean {
 	const list = (values: (string | number)[]) => [...new Set(values)].sort().join();
 	const same = opened.kind === f.kind && opened.note === f.note && list(opened.notify) === list(f.notify);
 	if (!same || !sameRule(movedRec(opened.rec, opened.start, f.start), f.rec)) return false;
 	if (list(opened.times) === list(f.times)) return true;
-	const others = opened.times.filter((t) => t !== ownTime);
 	return others.every((t) => f.times.includes(t)) && f.times.filter((t) => !others.includes(t)).length <= 1;
 }

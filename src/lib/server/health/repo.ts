@@ -5,7 +5,7 @@ import type { Change } from '../../health/edit';
 import { clockOf, localNow } from '../../health/dates';
 import { findOccurrence } from '../../health/recurrence';
 import { coveredInChain } from '../../health/status';
-import type { Dose, Key, Occurrence, Series, SeriesInput } from '../../health/types';
+import type { Dose, Key, Occurrence, SeenKey, Series, SeriesInput } from '../../health/types';
 import { localToUtc } from '../../walks/time';
 import { config } from '../config';
 import { db } from '../db';
@@ -215,14 +215,22 @@ async function write(id: number, now: Date, fn: (s: Series) => Change | null): P
 	return r && { undoId: remember(r.entry, now), after: r.after };
 }
 
+/** Подія за ключем, якщо вона досі має ту дату й годину, які людина бачила; null — графік тим часом змінився. */
+export function findSeen(s: Series, key: SeenKey): Occurrence | null {
+	const o = findOccurrence(s, key);
+	return o && o.date === key.seen.date && o.time === key.seen.time ? o : null;
+}
+
 /** series і occurrence — стан, який щойно записано. */
 export type GiveResult = { status: 'given'; undoId: string; series: Series; occurrence: Occurrence } | { status: 'already'; dose: Dose } | { status: 'gone' };
 
 /** Записує «дано». Серію блокує mutate, тож запис не потрапить у серію, яку саме ділять. */
-export async function giveDose(key: Key, a: { userId: number; givenDate: string; note: string; now: Date }): Promise<GiveResult> {
+export async function giveDose(key: SeenKey, a: { userId: number; givenDate: string; note: string; now: Date }): Promise<GiveResult> {
 	let given: Dose | null = null;
 	const r = await write(key.seriesId, a.now, (s) => {
-		const o = findOccurrence(s, key);
+		const found = findOccurrence(s, key);
+		// Дану тим часом подію новий графік міг лишити без години: відповідь однаково «Вже дано».
+		const o = found?.orphan ? found : findSeen(s, key);
 		if (!o) return null;
 		if (o.dose) {
 			given = o.dose;
@@ -239,10 +247,11 @@ export async function giveDose(key: Key, a: { userId: number; givenDate: string;
 	return given ? { status: 'already', dose: given } : { status: 'gone' };
 }
 
-export async function removeDose(key: Key, now: Date): Promise<{ ok: true; undoId: string } | { ok: false }> {
+export async function removeDose(key: SeenKey, now: Date): Promise<{ ok: true; undoId: string } | { ok: false }> {
 	return mutate(key.seriesId, now, (s) => {
+		if (!findSeen(s, key)?.dose) return null;
 		const doses = s.doses.filter((d) => d.keyDate !== key.keyDate || d.keyIdx !== key.keyIdx);
-		return doses.length === s.doses.length ? null : { update: { ...s, doses }, insert: [], remove: false };
+		return { update: { ...s, doses }, insert: [], remove: false };
 	});
 }
 

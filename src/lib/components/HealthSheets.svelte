@@ -153,7 +153,7 @@
 			{#if error}<p class="body danger" role="alert">{error}</p>{/if}
 			<button type="button" class="btn btn-block" disabled={busy} onclick={close}>За графіком: {fmtDate(given.offer.planned, today)}</button>
 			<form method="POST" action="?/healthShift" use:enhance={shift}>
-				<HealthKey of={event.key} />
+				<HealthKey of={event.occurrence} />
 				<button class="btn btn-block" disabled={busy}>Відлічити від {fmtDate(given.givenDate, today)}: {fmtDate(given.offer.shifted, today)}</button>
 			</form>
 		{/if}

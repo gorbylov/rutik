@@ -110,13 +110,13 @@
 </script>
 
 {#if asking && event && opened && parsed.ok}
-	<HealthScope {event} edit={{ series, opened: JSON.stringify(opened?.form) }} onlyThis={thisOnly(opened.form, event.ownTime, parsed.value)} {busy} {submit} {oncancel} />
+	<HealthScope {event} edit={{ series, opened: JSON.stringify(opened?.form) }} onlyThis={thisOnly(opened.form, event.otherTimes, parsed.value)} {busy} {submit} {oncancel} />
 {:else}
 	<StepTitle>{event ? 'Змінити подію' : 'Нова подія'}</StepTitle>
 	<form method="POST" action={event ? '?/healthEdit' : '?/healthCreate'} use:enhance={check}>
 		<input type="hidden" name="series" value={series} />
 		{#if event}
-			<HealthKey of={event.key} />
+			<HealthKey of={event.occurrence} />
 			<input type="hidden" name="scope" value="all" />
 			<input type="hidden" name="opened" value={JSON.stringify(opened?.form)} />
 		{/if}

@@ -1,16 +1,15 @@
 // Form actions «Здоров'я», спільні для головної та /health, і вигляд події для шторки.
 import { fail, type Actions, type RequestEvent } from '@sveltejs/kit';
 import { localNow } from '../../health/dates';
-import { bookVisit, deleteFrom, editSeries, openedForm, type Change, type Scope, shiftNext, shiftOffer, thisAllowed } from '../../health/edit';
+import { bookVisit, deleteFrom, editSeries, openedForm, otherTimes, type Change, type Scope, shiftNext, shiftOffer, thisAllowed } from '../../health/edit';
 import { isDate, isTime, parseSeries } from '../../health/input';
-import { findOccurrence, occurrences, ruleText } from '../../health/recurrence';
+import { ruleText } from '../../health/recurrence';
 import { givenText } from '../../health/reminders';
 import { lastDose, statusOf, type Status } from '../../health/status';
-import type { Dose, Key, LocalNow, Occurrence, Series, SeriesInput } from '../../health/types';
-import { addDays } from '../../walks/time';
+import type { Dose, Key, LocalNow, Occurrence, SeenKey, Series, SeriesInput } from '../../health/types';
 import { config } from '../config';
 import { sendSlack } from '../slack';
-import { createSeries, giveDose, mutate, removeDose, undo } from './repo';
+import { createSeries, findSeen, giveDose, mutate, removeDose, undo } from './repo';
 
 /** Усе, що потрібно шторці події й формі. */
 export type EventView = {
@@ -24,29 +23,16 @@ export type EventView = {
 	/** Початок серії: незмінене правило називається й продовжується за ним, а не за датою цієї події. */
 	ruleStart: string;
 	last: Dose | null;
-	ownTime: string | null;
-	/** Перша видима подія серії. */
-	firstDay: boolean;
+	/** Години серії без години самої події. */
+	otherTimes: string[];
 };
-
-/** Межа дат в input.ts: раніших подій не буває. */
-const FIRST_DAY = '2000-01-01';
-
-/** Перша видима подія серії; upto — дата будь-якої її видимої події. */
-function firstOf(s: Series, upto: string): Occurrence | undefined {
-	// Зазвичай вона біля початку серії, тож усю серію перебирати не треба.
-	const near = addDays(s.start, 400);
-	return (near < upto ? occurrences([s], FIRST_DAY, near)[0] : undefined) ?? occurrences([s], FIRST_DAY, upto)[0];
-}
 
 /** Вигляди подій однієї серії: спільне для них рахується один раз. status — якщо вже відомий. */
 export function seriesViews(s: Series, now: LocalNow): (o: Occurrence, status?: Status) => EventView {
 	const rule = ruleText(s, now.date);
 	const last = lastDose(s);
-	let first: Occurrence | undefined;
 	return (o, status = statusOf(o, s, now)) => {
 		const { seriesId, keyDate, keyIdx } = o;
-		first ??= firstOf(s, o.date);
 		return {
 			key: { seriesId, keyDate, keyIdx },
 			occurrence: o,
@@ -56,8 +42,7 @@ export function seriesViews(s: Series, now: LocalNow): (o: Occurrence, status?: 
 			form: openedForm(s, o),
 			ruleStart: s.start,
 			last,
-			ownTime: o.time,
-			firstDay: first?.keyDate === keyDate && first.keyIdx === keyIdx
+			otherTimes: otherTimes(s, o)
 		};
 	};
 }
@@ -81,13 +66,16 @@ const text = (form: FormData, name: string): string | null => {
 	return typeof v === 'string' ? v : null;
 };
 
-/** Перевіряється до будь-якого пошуку: findOccurrence з хибною датою не завершується. */
-function parseKey(form: FormData): Key | null {
+/** Поля HealthKey. Перевіряються до будь-якого пошуку: findOccurrence з хибною датою не завершується. */
+function parseKey(form: FormData): SeenKey | null {
 	const id = text(form, 'seriesId') ?? '';
 	const keyDate = text(form, 'keyDate') ?? '';
 	const idx = text(form, 'keyIdx') ?? '';
+	const date = text(form, 'seenDate');
+	const time = text(form, 'seenTime');
+	if (!isDate(date) || !(time === '' || isTime(time))) return null;
 	const ok = /^\d{1,10}$/.test(id) && +id >= 1 && +id <= MAX_ID && isDate(keyDate) && /^[0-3]$/.test(idx);
-	return ok ? { seriesId: +id, keyDate, keyIdx: +idx } : null;
+	return ok ? { seriesId: +id, keyDate, keyIdx: +idx, seen: { date, time: time || null } } : null;
 }
 
 const parseScope = (v: string | null): Scope | null => (v === 'this' || v === 'next' || v === 'all' ? v : null);
@@ -96,11 +84,11 @@ const parseScope = (v: string | null): Scope | null => (v === 'this' || v === 'n
 const canonical = (v: unknown): string =>
 	JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
 
-/** Форма, якою її відкрили; null — не JSON об’єкта. */
-function parseOpened(raw: string | null): object | null {
+/** Форма, якою її відкрили, у сталому вигляді; null — не JSON об’єкта. */
+function parseOpened(raw: string | null): string | null {
 	try {
 		const v: unknown = JSON.parse(raw ?? '');
-		return typeof v === 'object' && v !== null && !Array.isArray(v) ? v : null;
+		return typeof v === 'object' && v !== null && !Array.isArray(v) ? canonical(v) : null;
 	} catch {
 		return null;
 	}
@@ -112,10 +100,10 @@ const localTime = (at: Date) => localNow(at, config.settings.tz);
  * Зміна однієї події: fn бачить заблоковану серію. Рядок — текст для 400; null — нема чого міняти,
  * бо графік тим часом змінився.
  */
-async function change(key: Key, at: Date, fn: (s: Series, o: Occurrence, now: LocalNow) => Change | string | null) {
+async function change(key: SeenKey, at: Date, fn: (s: Series, o: Occurrence, now: LocalNow) => Change | string | null) {
 	let rejected: string | null = null;
 	const r = await mutate(key.seriesId, at, (s) => {
-		const o = findOccurrence(s, key);
+		const o = findSeen(s, key);
 		const result = o && fn(s, o, localTime(at));
 		if (typeof result !== 'string') return result;
 		rejected = result;
@@ -125,14 +113,19 @@ async function change(key: Key, at: Date, fn: (s: Series, o: Occurrence, now: Lo
 	return rejected ? invalid(rejected) : changed();
 }
 
-/** Повідомлення й пропозиція зсуву з того стану, який щойно записано. */
+/** Повідомлення й пропозиція зсуву з того стану, який щойно записано. Збій тут не скасовує запису. */
 function afterGive(series: Series, o: Occurrence, userName: string, today: string) {
-	const message = givenText(series, o, userName, today);
-	// Slack не затримує відповідь.
-	void Promise.resolve()
-		.then(() => sendSlack(message))
-		.catch(() => {});
-	return shiftOffer(series, o, o.dose!.givenDate);
+	try {
+		const message = givenText(series, o, userName, today);
+		// Slack не затримує відповідь.
+		void Promise.resolve()
+			.then(() => sendSlack(message))
+			.catch(() => {});
+		return shiftOffer(series, o, o.dose!.givenDate);
+	} catch (e) {
+		console.error('Здоров’я: запис збережено, але без повідомлення чи пропозиції', e);
+		return null;
+	}
 }
 
 export const healthActions = {
@@ -193,7 +186,7 @@ export const healthActions = {
 			if (o.orphan) return INVALID;
 			const current = openedForm(s, o);
 			// Поки форма була відкрита, подію змінили: зберегти стару форму означало б стерти ту зміну.
-			if (canonical(opened) !== canonical(current)) return null;
+			if (opened !== canonical(current)) return null;
 			const parsed = parseSeries(series, current);
 			if (!parsed.ok) return parsed.message;
 			if (scope === 'this' && !thisAllowed(s, o, parsed.value)) return INVALID;

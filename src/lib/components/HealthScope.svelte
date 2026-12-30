@@ -21,7 +21,7 @@
 {#if !event.repeats}<p class="muted">Запис про вже дане теж буде видалено.</p>{/if}
 {#if error}<p class="body danger" role="alert">{error}</p>{/if}
 <form method="POST" action={removing ? '?/healthDelete' : '?/healthEdit'} class="stack" use:enhance={submit}>
-	<HealthKey of={event.key} />
+	<HealthKey of={event.occurrence} />
 	{#if edit}
 		<input type="hidden" name="series" value={edit.series} />
 		<input type="hidden" name="opened" value={edit.opened} />

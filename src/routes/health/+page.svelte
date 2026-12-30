@@ -167,7 +167,7 @@
 <button type="button" class="fab" class:away={target} aria-label="Додати таблетку чи вакцину" onclick={() => (target = { mode: 'new' })}>+</button>
 
 <form bind:this={giveForm} method="POST" action="?/healthGive" hidden use:enhance={give}>
-	{#if giving}<HealthKey of={giving.key} />{/if}
+	{#if giving}<HealthKey of={giving.occurrence} />{/if}
 	<input type="hidden" name="givenDate" value={data.today} />
 </form>
 

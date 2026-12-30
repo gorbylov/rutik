@@ -48,14 +48,14 @@
 <div class="stack">
 	{#if o.dose}
 		<form method="POST" action="?/healthUngive" use:enhance={ungive}>
-			<HealthKey of={event.key} />
+			<HealthKey of={event.occurrence} />
 			<button class="btn btn-block" disabled={busy}>Зняти позначку</button>
 		</form>
 	{:else if waiting && vaccine}
 		<button type="button" class="btn btn-primary action" disabled={busy} onclick={() => go('give')}>{GIVEN_LABEL.vaccine}</button>
 	{:else if waiting}
 		<form method="POST" action="?/healthGive" use:enhance={give}>
-			<HealthKey of={event.key} />
+			<HealthKey of={event.occurrence} />
 			<input type="hidden" name="givenDate" value={today} />
 			<button class="btn btn-primary action" disabled={busy}>{GIVEN_LABEL.pill}</button>
 		</form>

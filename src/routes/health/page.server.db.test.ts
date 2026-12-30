@@ -6,6 +6,7 @@ import { db } from '../../lib/server/db';
 import { healthDoses } from '../../lib/server/db/schema';
 import { getSeries, listSeries } from '../../lib/server/health/repo';
 import { seriesDates } from '../../lib/health/recurrence';
+import { givenText } from '../../lib/health/reminders';
 import { sendSlack } from '../../lib/server/slack';
 import type { Agenda } from '../../lib/health/status';
 import { k } from '../../lib/walks/testkit';
@@ -15,6 +16,11 @@ vi.mock('../../lib/server/slack', () => ({ sendSlack: vi.fn() }));
 vi.mock('../../lib/server/health/repo', async (original) => {
 	const repo = await original<typeof import('../../lib/server/health/repo')>();
 	return { ...repo, getSeries: vi.fn(repo.getSeries) };
+});
+
+vi.mock('../../lib/health/reminders', async (original) => {
+	const reminders = await original<typeof import('../../lib/health/reminders')>();
+	return { ...reminders, givenText: vi.fn(reminders.givenText) };
 });
 
 type Data = Exclude<Awaited<ReturnType<typeof load>>, void>;
@@ -37,13 +43,15 @@ afterEach(() => {
 });
 
 const F = { kind: 'pill', title: 'Від кліщів', note: '', start: '2026-12-26', times: [], rec: { freq: 'month', n: 1, weekdays: [], mode: 'date', end: { type: 'never' } }, notify: [0] };
-const KEY = { seriesId: '1', keyDate: '2026-12-26', keyIdx: '0' };
+/** Ключ події та її дата й час, як їх показує шторка. */
+const keyAt = (keyDate: string) => ({ seriesId: '1', keyDate, keyIdx: '0', seenDate: keyDate, seenTime: '' });
+const KEY = keyAt('2026-12-26');
 const GIVE = { ...KEY, givenDate: '2026-12-30', note: '' };
 const CHANGED = { status: 409, data: { message: 'Графік змінився. Перевірте список.' } };
 const INVALID = { status: 400, data: { message: 'Невірні дані події.' } };
 const BAD_DATE = { status: 400, data: { message: 'Невірна дата.' } };
 const create = (f: object = F) => actions.healthCreate(event(user, { series: JSON.stringify(f) }));
-const give = (p: Record<string, string> = {}, who = user) => actions.healthGive(event(who, { ...GIVE, ...p }));
+const give = (p: Record<string, string> = {}, who = user) => actions.healthGive(event(who, { ...GIVE, ...(p.keyDate ? keyAt(p.keyDate) : {}), ...p }));
 const doses = async () => (await listSeries())[0].doses;
 /** Форма події так, як її бачить відкрита шторка. */
 const opened = async (key = '1/2026-12-26/0') => JSON.stringify(((await load(event(user, {}, '?month=2026-12'))) as Data).events[key].form);
@@ -85,10 +93,9 @@ test('an event view carries what the sheet and the form need', async () => {
 		rule: 'щомісяця 26 числа',
 		form: { start: '2026-12-26', times: ['20:00'] },
 		last: null,
-		ownTime: '20:00',
-		firstDay: true
+		otherTimes: []
 	});
-	expect(d.events['1/2027-01-26/0']).toMatchObject({ status: 'plan', firstDay: false, ruleStart: '2026-12-26', form: { start: '2027-01-26' } });
+	expect(d.events['1/2027-01-26/0']).toMatchObject({ status: 'plan', ruleStart: '2026-12-26', form: { start: '2027-01-26' } });
 });
 
 test('give: saved, one Slack message, shift offered, shift applied', async () => {
@@ -139,7 +146,7 @@ test('a failed or hanging Slack does not fail the action', async () => {
 
 test('a stale key changes nothing', async () => {
 	await create();
-	const before = await listSeries(), stale = { ...KEY, keyDate: '2026-12-27' };
+	const before = await listSeries(), stale = keyAt('2026-12-27');
 	expect(await actions.healthGive(event(user, { ...stale, givenDate: '2026-12-30', note: '' }))).toMatchObject(CHANGED);
 	expect(await actions.healthUngive(event(user, stale))).toMatchObject(CHANGED);
 	expect(await actions.healthShift(event(user, stale))).toMatchObject(CHANGED);
@@ -174,7 +181,7 @@ test('booking a visit moves a not-given vaccine', async () => {
 	await create({ ...F, kind: 'vaccine' });
 	expect(await actions.healthBook(event(user, { ...KEY, date: '2027-01-05', time: '14:30' }))).toMatchObject({ ok: true, undoId: expect.any(String) });
 	expect((await listSeries())[0].overrides).toMatchObject([{ keyDate: '2026-12-26', date: '2027-01-05', time: '14:30', booked: true }]);
-	expect(await actions.healthBook(event(user, { ...KEY, date: '2026-12-30', time: '' }))).toMatchObject({ ok: true });
+	expect(await actions.healthBook(event(user, { ...KEY, seenDate: '2027-01-05', seenTime: '14:30', date: '2026-12-30', time: '' }))).toMatchObject({ ok: true });
 	expect((await listSeries())[0].overrides).toMatchObject([{ date: '2026-12-30', time: null }]);
 });
 
@@ -201,7 +208,7 @@ test('booking a vaccine given meanwhile is 409', async () => {
 test('an orphan can be un-given but not edited or deleted', async () => {
 	await create();
 	await db.insert(healthDoses).values({ itemId: 1, keyDate: '2026-12-20', keyIdx: 0, givenDate: '2026-12-20', userId: user.id, note: '', createdAt: new Date() });
-	const orphan = { ...KEY, keyDate: '2026-12-20' };
+	const orphan = keyAt('2026-12-20');
 	const before = await listSeries();
 	expect(await actions.healthEdit(event(user, { ...orphan, scope: 'all', opened: await opened(), series: JSON.stringify(F) }))).toMatchObject(INVALID);
 	expect(await actions.healthDelete(event(user, { ...orphan, scope: 'all' }))).toMatchObject(INVALID);
@@ -259,6 +266,78 @@ test('field order in the opened form does not matter', async () => {
 test.each(['', '{', 'null', '[]', '1'])('a malformed opened form %o is 400', async (v) => {
 	await create();
 	expect(await save({ opened: v })).toMatchObject(INVALID);
+});
+
+test('a deeply nested opened form is 400', async () => {
+	await create();
+	const deep = `{"a":${'['.repeat(50_000)}${']'.repeat(50_000)}}`;
+	expect(await save({ opened: deep })).toMatchObject(INVALID);
+});
+
+// ——— Те, що людина бачила ———
+
+const DAILY_AT = (...times: string[]) => ({ ...F, start: '2026-12-29', times, rec: { ...F.rec, freq: 'day' } });
+const SEEN = { ...keyAt('2026-12-30'), seenTime: '08:00' };
+
+test('hours changed by the other person: the old key does not reach another hour', async () => {
+	await create({ ...DAILY_AT('08:00'), kind: 'vaccine' });
+	const before = await opened('1/2026-12-30/0');
+	const f = { ...DAILY_AT('06:00', '08:00'), kind: 'vaccine', start: '2026-12-30' };
+	expect(await actions.healthEdit(event(other, { ...SEEN, scope: 'all', opened: before, series: JSON.stringify(f) }))).toMatchObject({ ok: true });
+	const stored = await listSeries();
+	const fields = { ...SEEN, givenDate: '2026-12-30', date: '2027-01-05', time: '10:00', scope: 'this', series: JSON.stringify(f) };
+	const fresh = await opened('1/2026-12-30/0');
+	for (const name of ['healthGive', 'healthBook', 'healthDelete', 'healthUngive', 'healthShift', 'healthEdit'] as const) {
+		expect(await actions[name](event(user, { ...fields, opened: fresh })), name).toMatchObject(CHANGED);
+	}
+	expect(await listSeries()).toEqual(stored);
+	// Дотик на оновленому списку записує саме 08:00.
+	expect(await actions.healthGive(event(user, { ...fields, keyIdx: '1' }))).toMatchObject({ ok: true });
+	expect(await actions.healthUngive(event(user, SEEN))).toMatchObject(CHANGED);
+	expect(await doses()).toMatchObject([{ keyDate: '2026-12-30', keyIdx: 1 }]);
+});
+
+test('an event moved meanwhile is refused; one given meanwhile still names the person', async () => {
+	await create({ ...F, kind: 'vaccine' });
+	await actions.healthBook(event(other, { ...KEY, date: '2027-01-05', time: '14:30' }));
+	expect(await give()).toMatchObject(CHANGED);
+	expect(await give({ seenDate: '2027-01-05', seenTime: '14:30' }, other)).toMatchObject({ ok: true });
+	expect(await give({ seenDate: '2027-01-05', seenTime: '14:30' })).toMatchObject({ status: 409, data: { message: 'Вже дано: Олена, 09:00' } });
+});
+
+test.each<Record<string, string>>([{ seenDate: '' }, { seenDate: '2026-02-30' }, { seenTime: '8:00' }, { seenTime: 'x' }])('a malformed seen value %o is 400', async (p) => {
+	await create();
+	const fields = { ...GIVE, date: '2027-01-05', time: '', scope: 'this', opened: await opened(), series: JSON.stringify(F), ...(p as object) };
+	for (const name of ['healthGive', 'healthBook', 'healthDelete', 'healthUngive', 'healthShift', 'healthEdit'] as const) {
+		expect(await actions[name](event(user, fields)), name).toMatchObject(INVALID);
+	}
+	const { seenDate: _, ...noDate } = GIVE;
+	const { seenTime: __, ...noTime } = GIVE;
+	for (const x of [noDate, noTime]) expect(await actions.healthGive(event(user, x))).toMatchObject(INVALID);
+	expect(await doses()).toEqual([]);
+});
+
+test('a give is saved even if the text or the offer cannot be built', async () => {
+	await create();
+	vi.mocked(givenText).mockImplementationOnce(() => {
+		throw new Error('boom');
+	});
+	const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+	try {
+		expect(await give()).toMatchObject({ ok: true, undoId: expect.any(String), shift: null });
+		expect(await doses()).toHaveLength(1);
+		expect(log).toHaveBeenCalledTimes(1);
+	} finally {
+		log.mockRestore();
+	}
+});
+
+test('the new half warns about the last dose of the old one', async () => {
+	await create();
+	await give();
+	await actions.healthShift(event(user, KEY));
+	const d = (await load(event(user, {}, '?month=2027-01'))) as Data;
+	expect(d.events['2/2027-01-30/0']).toMatchObject({ status: 'plan', last: { givenDate: '2026-12-30', userName: 'Юрій' } });
 });
 
 test('a null character is refused', async () => {

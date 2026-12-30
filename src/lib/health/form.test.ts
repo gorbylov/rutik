@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
-import { openedForm, thisAllowed } from './edit';
+import { openedForm, otherTimes, thisAllowed } from './edit';
 import { applyPreset, blankForm, modeChoices, nextTime, presetChoices, presetOf, presetsFor, previewDates, setFreq, setStart, setTimes, thisOnly, unitText } from './form';
 import { parseSeries } from './input';
 import { findOccurrence } from './recurrence';
 import { rec, series } from './testkit';
-import type { Override, Series, SeriesInput } from './types';
+import type { End, Override, Series, SeriesInput } from './types';
 
 const DAY = '2026-12-30'; // середа, остання в місяці, п’ята за ліком
 const over = (keyDate: string, p: Partial<Override> = {}): Override => ({ keyDate, keyIdx: 0, cancelled: false, date: keyDate, time: null, title: '', booked: false, ...p });
@@ -107,6 +107,14 @@ test('preview: an untouched single event', () => {
 	expect(previewDates(form, opened)).toEqual([DAY]);
 });
 
+test('preview: a new end keeps counting from the start of the series', () => {
+	const { form, opened } = short();
+	const ending = (end: End) => previewDates({ ...form, rec: { ...form.rec!, end } }, opened);
+	expect(ending({ type: 'until', date: '2027-12-31' })).toEqual(['2027-02-28', '2027-03-30', '2027-04-30', '2027-05-30']);
+	expect(ending({ type: 'count', count: 4 })).toEqual(['2027-02-28', '2027-03-30']);
+	expect(ending({ type: 'until', date: '2027-01-31' })).toEqual([]);
+});
+
 // ——— Вибір повторення ———
 
 test('choices: the rule of an untouched event is named by the series, the rest by the date in the form', () => {
@@ -148,6 +156,8 @@ const CASES: [string, Series, number, Partial<SeriesInput>, boolean][] = [
 	['another hour removed', daily(), 1, { times: ['20:00'] }, false],
 	['an hour given to a whole-day event', weekly(), 0, { times: ['10:00'] }, true],
 	['own hour after a move', daily({ overrides: [over(DAY, { keyIdx: 1, time: '21:30' })] }), 1, { times: ['08:00', '22:00'] }, true],
+	['a morning event moved onto the evening hour, its hour changed', daily({ overrides: [over(DAY, { time: '20:00' })] }), 0, { times: ['21:00'] }, false],
+	['a morning event moved onto the evening hour, an hour added', daily({ overrides: [over(DAY, { time: '20:00' })] }), 0, { times: ['20:00', '21:00'] }, true],
 	['note', daily(), 1, { note: 'натще' }, false],
 	['notices', daily(), 1, { notify: [0] }, false],
 	['kind', daily(), 1, { kind: 'vaccine' }, false],
@@ -161,7 +171,7 @@ test.each(CASES)('thisOnly agrees with the server: %s', (_, s, keyIdx, patch, al
 	const opened = openedForm(s, o);
 	const f = { ...opened, ...patch };
 	expect(thisAllowed(s, o, f)).toBe(allowed);
-	expect(thisOnly(opened, o.time, f)).toBe(allowed);
+	expect(thisOnly(opened, otherTimes(s, o), f)).toBe(allowed);
 });
 
 test('a form built by these functions passes the server check', () => {

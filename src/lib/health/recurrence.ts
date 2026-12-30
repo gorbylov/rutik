@@ -7,8 +7,8 @@ import type { Key, MonthMode, Occurrence, Rec, Series, SeriesInput } from './typ
 
 type Rule = Pick<SeriesInput, 'start' | 'rec'>;
 
-const dayOfMonth = (date: string) => Number(date.slice(8));
-const monthLength = (date: string) => dayOfMonth(addDays(addMonths(`${date.slice(0, 8)}01`, 1), -1));
+export const dayOfMonth = (date: string) => Number(date.slice(8));
+export const monthLength = (date: string) => dayOfMonth(addDays(addMonths(`${date.slice(0, 8)}01`, 1), -1));
 /** Котрий це такий день тижня в місяці: 1–5. */
 const weekOfMonth = (date: string) => Math.ceil(dayOfMonth(date) / 7);
 const isLastWeek = (date: string) => dayOfMonth(date) + 7 > monthLength(date);
@@ -35,6 +35,9 @@ function period(start: string, rec: Rec, i: number): { from: string; days: strin
 	const day = rec.freq === 'day' ? addDays(start, k) : rec.freq === 'month' ? monthly(start, k, rec.mode) : addMonths(start, 12 * k);
 	return { from: day, days: [day] };
 }
+
+/** Дата номер i правила без тижнів; від'ємний i — назад від start. */
+export const stepDay = (start: string, rec: Rec, i: number): string => period(start, rec, i).from;
 
 /** Дні за правилом від start до upto включно, без винятків. */
 export function seriesDates({ start, rec }: Rule, upto: string): string[] {
@@ -67,7 +70,7 @@ function resolve(s: Series, keyDate: string, keyIdx: number, ruled: Set<string>)
 	}
 	if (override?.cancelled && !dose) return null;
 	const date = override?.date ?? keyDate;
-	if (!dose && s.activeFrom && date < s.activeFrom) return null;
+	if (!dose && s.activeFrom && keyDate < s.activeFrom) return null;
 	return {
 		...base,
 		title: override?.title || s.title,

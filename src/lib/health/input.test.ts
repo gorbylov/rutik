@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { parseSeries } from './input';
+import type { SeriesInput } from './types';
 
 const good = { kind: 'pill', title: ' Від кліщів ', note: '', start: '2026-12-30', times: ['20:00', '08:00'], rec: { freq: 'week', n: 1, weekdays: [4, 2, 2], mode: 'date', end: { type: 'never' } }, notify: [1440, 0, 0] };
 test('normalises a valid series', () => {
@@ -35,4 +36,16 @@ test('a rule without a single day is rejected', () => {
 	const rule = { ...good.rec, weekdays: [0], end: { type: 'until', date: '2027-01-03' } };
 	expect(parseSeries(JSON.stringify({ ...good, rec: rule }))).toEqual({ ok: false, message: 'Повторення закінчується раніше, ніж починається.' });
 	expect(parseSeries(JSON.stringify({ ...good, rec: { ...rule, end: { type: 'until', date: '2027-01-04' } } })).ok).toBe(true);
+});
+test('an untouched date and rule of the opened event are not checked again', () => {
+	// Четверту середу перенесли на 31 грудня (п’ятий четвер), а кінець серії раніший за нову дату.
+	const rule = { ...good.rec, weekdays: [], freq: 'month', mode: 'nth', end: { type: 'until', date: '2026-12-30' } } as const;
+	const form = { ...good, title: 'Від кліщів', times: [], notify: [0], start: '2026-12-31', rec: rule };
+	const opened = form as unknown as SeriesInput;
+	expect(parseSeries(JSON.stringify(form)).ok).toBe(false);
+	expect(parseSeries(JSON.stringify({ ...form, note: 'інше' }), opened)).toMatchObject({ ok: true, value: { note: 'інше', rec: { mode: 'nth' } } });
+	expect(parseSeries(JSON.stringify({ ...form, rec: { ...rule, n: 2, end: { type: 'never' } } }), opened).ok).toBe(true);
+	expect(parseSeries(JSON.stringify({ ...form, start: '2026-12-30' }), opened).ok).toBe(false);
+	expect(parseSeries(JSON.stringify({ ...form, rec: { ...rule, end: { type: 'until', date: '2026-12-29' } } }), opened).ok).toBe(false);
+	expect(parseSeries(JSON.stringify({ ...form, rec: { ...rule, n: 0 } }), opened).ok).toBe(false);
 });

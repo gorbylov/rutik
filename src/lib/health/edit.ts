@@ -1,18 +1,26 @@
 // Зміна й видалення серії: «лише ця», «ця й наступні», «усі». Чисті функції, вхідну серію не змінюють.
+//
+// Намір людини — різниця між формою й тим, з чим вона відкрилася (openedForm). З нього:
+// 1) layout — нові дні серії й куди переходить кожен старий день;
+// 2) rebuild — та сама серія на нових днях: записи, винятки, межа activeFrom;
+// 3) settle (rekey.ts) — зайвої дози зміна не просить, прострочена подія не зникає.
+// «Ця й наступні» — поділ, який нічого не змінює, і rebuild другої половини.
 import { weekdayOf } from '../walks/schedule';
 import { addDays } from '../walks/time';
 import { addMonths, daysBetween } from './dates';
-import { monthModes, seriesDates } from './recurrence';
-import { nextAfter, pendingOf } from './status';
-import type { Dose, LocalNow, Occurrence, Override, Rec, Series, SeriesInput } from './types';
+import { dayOfMonth, monthLength, monthModes, occurrences, seriesDates, stepDay } from './recurrence';
+import { cancel, daysFrom, earliest, find, hourMap, latest, movedAhead, placeDoses, portions, sameSlot, settle, settleKeeping, type Slot, withOverride } from './rekey';
+import { isDue, nextAfter, pendingOf } from './status';
+import type { End, LocalNow, Occurrence, Rec, Series, SeriesInput } from './types';
 
 export type Scope = 'this' | 'next' | 'all';
 /** Нові версії тієї самої серії, нові серії без id і чи видалити наявну. */
 export type Change = { update: Series | null; insert: Omit<Series, 'id'>[]; remove: boolean };
 
 const keep = (update: Series): Change => ({ update, insert: [], remove: false });
-const earlier = (a: string, b: string) => (a < b ? a : b);
 const pad = (n: number) => String(n).padStart(2, '0');
+const endless = (rec: Rec | null): Rec | null => rec && { ...rec, end: { type: 'never' } };
+const sorted = (times: string[]) => [...new Set(times)].sort();
 
 /** Порівнює лише те, що діє: weekdays для week, mode для month, end завжди. */
 export function sameRule(a: Rec | null, b: Rec | null): boolean {
@@ -29,10 +37,13 @@ export function sameRule(a: Rec | null, b: Rec | null): boolean {
 	return core(a) === core(b);
 }
 
-/** Правило після перенесення дати: єдиний день тижня (якщо це день старої дати) йде за датою, неможливий режим місяця стає date. */
+/** Правило після перенесення дати: день тижня старої дати замінюється новим, неможливий режим місяця стає date. */
 export function movedRec(rec: Rec | null, from: string, to: string): Rec | null {
 	if (!rec || from === to) return rec;
-	if (rec.freq === 'week' && rec.weekdays.length === 1 && rec.weekdays[0] === weekdayOf(from)) return { ...rec, weekdays: [weekdayOf(to)] };
+	if (rec.freq === 'week') {
+		const weekdays = rec.weekdays.map((w) => (w === weekdayOf(from) ? weekdayOf(to) : w));
+		return { ...rec, weekdays: [...new Set(weekdays)].sort((a, b) => a - b) };
+	}
 	if (rec.freq === 'month' && !monthModes(to).includes(rec.mode)) return { ...rec, mode: 'date' };
 	return rec;
 }
@@ -42,147 +53,391 @@ export function ruleKept(s: Series, o: Occurrence, f: SeriesInput): boolean {
 	return sameRule(movedRec(s.rec, o.date, f.start), f.rec);
 }
 
+// ——— Намір ———
+
+/** Години серії без години самої події. */
+const otherTimes = (s: Series, o: Occurrence) => (o.orphan ? s.times : s.times.filter((_, i) => i !== o.keyIdx));
+
+/** Те, з чим відкривається форма: поля серії, але дата й година — самої події. */
+export function openedForm(s: Series, o: Occurrence): SeriesInput {
+	const { kind, title, note, rec, notify } = s;
+	return { kind, title, note, start: o.date, times: sorted([...otherTimes(s, o), ...(o.time ? [o.time] : [])]), rec, notify };
+}
+
+type Intent = {
+	dateChanged: boolean;
+	/** Змінено крок, дні тижня чи режим місяця; закінчення не рахується. */
+	stepChanged: boolean;
+	endChanged: boolean;
+	/** Години серії після зміни. */
+	times: string[];
+	/** Чи лишилася в події та година, з якою відкрили форму. */
+	ownTimeKept: boolean;
+};
+
+function intentOf(s: Series, o: Occurrence, f: SeriesInput): Intent {
+	const opened = openedForm(s, o).times;
+	const others = otherTimes(s, o);
+	const same = opened.join() === sorted(f.times).join();
+	// Подія без години у формі її не показує: година серії зникла не тому, що її прибрали.
+	const ownTimeKept = same || (o.time ? f.times.includes(o.time) : f.times.length <= opened.length);
+	let times = f.times;
+	if (same) times = s.times;
+	else if (ownTimeKept && !o.orphan) {
+		const shown = f.times.filter((t) => t !== o.time || others.includes(t));
+		const own = s.times[o.keyIdx];
+		times = own && shown.length < 4 ? sorted([...shown, own]) : shown;
+	}
+	const kept = ruleKept(s, o, f);
+	const stepChanged = !kept && !sameRule(endless(movedRec(s.rec, o.date, f.start)), endless(f.rec));
+	return { dateChanged: f.start !== o.date, stepChanged, endChanged: !kept && !stepChanged, times, ownTimeKept };
+}
+
+// ——— Нові дні серії ———
+
+type Layout = {
+	start: string;
+	rec: Rec | null;
+	/** Дні, раніші за цей, серія не показує: вони є в правилі лише заради числа місяця. */
+	floor: string | null;
+	/** Куди переходить день, на якому стоїть відкрита подія, подія, що чекає, чи (для збереженого кроку) будь-яка інша. */
+	dayOf: (day: string) => string | null;
+};
+
+/** Правило тримається числа місяця. */
+const numbered = (rec: Rec) => rec.freq === 'year' || (rec.freq === 'month' && rec.mode === 'date');
+
+const isDaily = (rec: Rec | null) => rec?.freq === 'day' && rec.n === 1;
+
+/** «Після N разів» на extra разів довше. */
+const longer = (rec: Rec, extra: number): Rec => (rec.end.type === 'count' ? { ...rec, end: { type: 'count', count: rec.end.count + extra } } : rec);
+
 /**
- * Година цієї події у формі. Форма відкривається з s.times, де власну годину замінено на o.time;
- * other — чи змінено, крім неї, ще якісь години.
+ * Початок, від якого day — i-та дата. Короткий місяць губить 31 число, тому за потреби відступаємо далі;
+ * extra — скільки зайвих перших дат з’явилося.
  */
-function ownTime(s: Series, o: Occurrence, times: string[]): { time: string | null; other: boolean } {
-	const others = s.times.filter((_, i) => i !== o.keyIdx);
-	const added = times.filter((t) => !others.includes(t));
-	return { time: added[0] ?? null, other: added.length > 1 || !others.every((t) => times.includes(t)) };
+function startBefore(day: string, rec: Rec, i: number, number = dayOfMonth(day)): { start: string; extra: number } {
+	for (let extra = 0; numbered(rec) && extra <= 48; extra++) {
+		const back = stepDay(day, rec, -(i + extra));
+		if (monthLength(back) >= number) return { start: `${back.slice(0, 8)}${pad(number)}`, extra };
+	}
+	return { start: stepDay(day, rec, -i), extra: 0 };
 }
 
-/** Чи можна зберегти лише цю подію: виняток тримає тільки дату, годину й назву. */
-export function thisAllowed(s: Series, o: Occurrence, f: SeriesInput): boolean {
-	const same = s.kind === f.kind && s.note === f.note && s.notify.join() === f.notify.join();
-	return same && ruleKept(s, o, f) && !ownTime(s, o, f.times).other;
+/** Дати й крок ті самі; могло змінитися закінчення. */
+const sameDays = (s: Series, f: SeriesInput): Layout => ({ start: s.start, rec: f.rec, floor: s.activeFrom, dayOf: (day) => day });
+
+/** Крок той самий, дні зсунуто за відкритою подією. */
+function shiftedDays(s: Series, o: Occurrence, f: SeriesInput): Layout {
+	const { rec } = f;
+	if (!rec) return { start: f.start, rec, floor: null, dayOf: () => f.start };
+
+	if (rec.freq === 'week') {
+		const monday = (day: string) => addDays(day, -weekdayOf(day));
+		const shift = daysBetween(monday(o.date), monday(f.start));
+		const dayOf = (day: string) => addDays(monday(day), shift + (weekdayOf(day) === weekdayOf(o.date) ? weekdayOf(f.start) : weekdayOf(day)));
+		// Новий день тижня може випередити решту, тому дивимося на цілий перший тиждень.
+		const first = (from: string) => earliest(dayOf(from), ...daysFrom(s, from, s.rec!.weekdays.length).map(dayOf));
+		// Якщо серія починалася з відкритої події, зсув не додає нічого раніше за неї.
+		const start = daysFrom(s, s.start)[0] === o.keyDate ? latest(first(s.start), earliest(o.keyDate, f.start)) : first(s.start);
+		return { start, rec, floor: s.activeFrom && first(s.activeFrom), dayOf };
+	}
+
+	const index = (day: string) => seriesDates({ start: s.start, rec: endless(s.rec) }, day).length - 1;
+	const { start, extra } = startBefore(f.start, rec, index(o.keyDate));
+	const dayOf = (day: string) => stepDay(start, rec, index(day) + extra);
+	const [first = s.start] = s.activeFrom ? daysFrom(s, s.activeFrom) : [];
+	return { start, rec: longer(rec, extra), floor: s.activeFrom || extra ? dayOf(first) : null, dayOf };
 }
 
-/** Нові номери годин у записах, щоб кожен лишився при своїй годині: одна перестановка 0…3. */
-function remap(doses: Dose[], before: string[], after: string[]): Dose[] {
-	const slots = (times: string[]): (string | null)[] => (times.length ? times : [null]);
-	const old = slots(before);
-	const next = slots(after);
-	const to = [0, 1, 2, 3].map((i) => (i < old.length && next.includes(old[i]) ? next.indexOf(old[i]) : -1));
-	// Прибрані години по черзі стають доданими (годину перенесли).
-	const added = next.flatMap((t, j) => (old.includes(t) ? [] : [j]));
-	old.map((_, i) => i).filter((i) => to[i] < 0).slice(0, added.length).forEach((i, k) => (to[i] = added[k]));
-	// Решта займає вільні номери по порядку й стає записами «за попереднім графіком».
-	const free = [0, 1, 2, 3].filter((j) => !to.includes(j));
-	const full = to.map((j) => (j < 0 ? free.shift()! : j));
-	return doses.map((d) => ({ ...d, keyIdx: full[d.keyIdx] }));
+/** Крок інший: відлік від події, що чекає, а якщо такої немає — від відкритої. */
+function newDays(s: Series, o: Occurrence, f: SeriesInput, was: Occurrence | null, now: LocalNow): Layout {
+	const { rec } = f;
+	const dateChanged = f.start !== o.date;
+	const own = dateChanged ? f.start : o.keyDate;
+	let anchor = own;
+	if (was && !sameSlot(was, o)) anchor = dateChanged ? earliest(own, addDays(was.keyDate, daysBetween(o.date, f.start))) : was.keyDate;
+	// Щоденна подія через добу вже не чекає, тож прострочену наздоганяємо сьогодні.
+	if (was && !dateChanged && isDaily(rec)) anchor = latest(anchor, now.date);
+
+	let start = anchor;
+	let extra = 0;
+	if (rec?.freq === 'month' && rec.mode !== 'date') {
+		// «Четверта середа» — та, яку видно у формі, а не день тижня події, від якої йде відлік.
+		const pattern = !dateChanged && s.rec?.freq === 'month' && s.rec.mode === rec.mode ? s.start : f.start;
+		const months = (day: string) => Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7));
+		start = stepDay(pattern, { ...rec, n: 1 }, months(anchor) - months(pattern));
+	} else if (rec && numbered(rec)) {
+		// Подія на 28 лютого від серії з 31 числа й далі належить 31 числу.
+		const short = !dateChanged && s.rec?.freq === rec.freq && dayOfMonth(anchor) === monthLength(anchor);
+		({ start, extra } = startBefore(anchor, rec, 0, short ? Math.max(dayOfMonth(anchor), dayOfMonth(s.start)) : undefined));
+	}
+	const first = extra ? anchor : start;
+	const dayOf = (day: string) => (day === was?.keyDate || !was ? first : own);
+	return { start, rec: rec && longer(rec, extra), floor: extra ? anchor : null, dayOf };
 }
 
-/** Замінює виняток із тим самим ключем. */
-function withOverride(s: Series, o: Occurrence, change: Omit<Override, 'keyDate' | 'keyIdx'>): Change {
-	const others = s.overrides.filter((x) => x.keyDate !== o.keyDate || x.keyIdx !== o.keyIdx);
-	return keep({ ...s, overrides: [...others, { keyDate: o.keyDate, keyIdx: o.keyIdx, ...change }] });
+// ——— Серія на нових днях ———
+
+type Plan = Intent & Layout & {
+	/** same — дні ті самі, shift — зсунуті, step — відлік заново. */
+	days: 'same' | 'shift' | 'step';
+	/** Старий номер години → новий; номери від live графік не має. */
+	hours: number[];
+	live: number;
+	/** Чи чекала саме відкрита подія. */
+	ownWaited: boolean;
+};
+
+function planOf(s: Series, o: Occurrence, f: SeriesInput, was: Occurrence | null, now: LocalNow): Plan {
+	const intent = intentOf(s, o, f);
+	const days = intent.stepChanged || (intent.dateChanged && o.orphan) ? 'step' : intent.dateChanged ? 'shift' : 'same';
+	const layout = days === 'step' ? newDays(s, o, f, was, now) : days === 'shift' ? shiftedDays(s, o, f) : sameDays(s, f);
+	const ownWaited = !!was && !o.orphan && sameSlot(was, o);
+	return { ...intent, ...layout, days, hours: hourMap(s.doses, s.times, intent.times), live: portions(intent.times), ownWaited };
 }
 
-const daysBefore = (s: Series, cut: string) => seriesDates(s, addDays(cut, -1)).length;
+/** Година серії для події; null — без години. */
+const hourOf = (times: string[], idx: number) => times[idx] ?? null;
+const isGiven = (s: Series, slot: Slot) => s.doses.some((d) => sameSlot(d, slot));
 
-/** Серія, що закінчується напередодні cut; null, якщо в ній не лишилося ні днів, ні записів до дня from. */
-function endBefore(s: Series, cut: string, from: string, doses: Dose[]): Series | null {
-	const before = daysBefore(s, cut);
-	if (!before && !doses.some((d) => d.keyDate < from)) return null;
+/** Порція в день day; якщо її годину прибрали — перша недана того самого дня. */
+function slotOn(next: Series, plan: Plan, day: string, keyIdx: number): Slot | null {
+	const same = { keyDate: day, keyIdx: plan.hours[keyIdx] };
+	if (same.keyIdx < plan.live) return same;
+	const rest = Array.from({ length: plan.live }, (_, i) => ({ keyDate: day, keyIdx: i }));
+	return rest.find((x) => !isGiven(next, x)) ?? null;
+}
+
+/** Новий день відкритої події. Якщо в новому правилі її дня немає, найближчий бере лише та, що чекала або мала власну дату. */
+function ownDayOf(next: Series, s: Series, o: Occurrence, plan: Plan): string | null {
+	const wanted = o.orphan ? null : plan.dayOf(o.keyDate);
+	if (!wanted || plan.days !== 'step') return wanted;
+	const [day = null] = daysFrom(next, wanted);
+	const special = plan.dateChanged || o.booked || o.date !== o.keyDate || o.time !== hourOf(s.times, o.keyIdx);
+	return day === wanted || plan.ownWaited || (!o.dose && special) ? day : null;
+}
+
+/** Запис відкритої події йде за нею, дані наперед — за своїм днем, решта ключа дати не міняє. */
+function movedDoses(s: Series, o: Occurrence, f: SeriesInput, plan: Plan, ownDay: string | null, now: LocalNow) {
+	const ruled = new Set(seriesDates(s, latest(s.start, ...s.doses.map((d) => d.keyDate))));
+	return placeDoses(s.doses, plan.live, (d) => {
+		const keyIdx = plan.hours[d.keyIdx];
+		if (!o.orphan && sameSlot(d, o)) return { keyDate: ownDay ?? (plan.dateChanged ? f.start : d.keyDate), keyIdx, moved: true };
+		const ahead = plan.days === 'shift' && d.keyDate > now.date && ruled.has(d.keyDate) && d.keyIdx < portions(s.times);
+		return { keyDate: ahead ? plan.dayOf(d.keyDate)! : d.keyDate, keyIdx, moved: ahead };
+	});
+}
+
+/** Нове місце події, що чекала (не відкритої): її день або найближчий, де ще нічого не дано. */
+function placeWaiting(next: Series, was: Occurrence, own: Slot | null, plan: Plan): { slot: Slot | null; rec: Rec | null } {
+	const { rec } = next;
+	const free = (day: string) => {
+		const slot = slotOn(next, plan, day, was.keyIdx);
+		return !!slot && !isGiven(next, slot) && !(own && sameSlot(slot, own));
+	};
+	const from = plan.dayOf(was.keyDate)!;
+	// Незмінене закінчення не відрізає її: за потреби воно відсувається до нового дня.
+	const rule = { start: next.start, rec: plan.days === 'shift' && !plan.endChanged ? endless(rec) : rec };
+	const [day] = plan.days === 'same' ? [from].filter(free) : daysFrom(rule, from, 1, free);
+	if (!day) return { slot: null, rec };
+	const slot = slotOn(next, plan, day, was.keyIdx);
+	if (!rec || seriesDates(next, day).includes(day)) return { slot, rec };
+	const end: End = rec.end.type === 'count' ? { type: 'count', count: seriesDates(rule, day).length } : { type: 'until', date: day };
+	return { slot, rec: { ...rec, end } };
+}
+
+/** Винятки решти подій: ті самі дні лишають усі, зсув — лише перенесені з минулого наперед, новий крок — жодного. */
+function carryOverrides(next: Series, s: Series, o: Occurrence, plan: Plan, now: LocalNow): Series {
+	const kept = plan.days === 'same' ? s.overrides : plan.days === 'shift' ? movedAhead(s, now) : [];
+	let out = next;
+	for (const x of kept) {
+		const keyIdx = plan.hours[x.keyIdx];
+		if (sameSlot(x, o) || keyIdx >= plan.live) continue;
+		// Година, що дорівнювала годині серії, міняється разом із нею.
+		const time = x.time === hourOf(s.times, x.keyIdx) ? hourOf(plan.times, keyIdx) : x.time;
+		out = withOverride(out, { keyDate: plan.dayOf(x.keyDate)!, keyIdx }, { ...x, time, title: x.title === s.title ? '' : x.title });
+	}
+	return out;
+}
+
+/** Виняток відкритої події: дата з форми, а власні година, назва й візит лишаються, якщо їх не міняли. */
+function keepOwn(next: Series, s: Series, o: Occurrence, f: SeriesInput, plan: Plan, slot: Slot, now: LocalNow): Series {
+	const old = s.overrides.find((x) => sameSlot(x, o));
+	const hour = hourOf(plan.times, slot.keyIdx);
+	// Прострочену подію, що стала щоденною, наздоганяємо сьогодні (див. newDays).
+	const catchUp = plan.days === 'step' && plan.ownWaited && !plan.dateChanged && o.date < now.date && isDaily(next.rec);
+	const own = {
+		cancelled: old?.cancelled ?? false,
+		date: catchUp ? slot.keyDate : f.start,
+		time: plan.ownTimeKept && o.time !== hourOf(s.times, o.keyIdx) ? o.time : hour,
+		title: !old || old.title === s.title ? '' : old.title,
+		booked: o.booked
+	};
+	const plain = !own.cancelled && !own.booked && !own.title && own.date === slot.keyDate && own.time === hour;
+	return plain ? next : withOverride(next, slot, own);
+}
+
+/** Межа, до якої недані події сховані: за новим графіком заднім числом нічого не з’являється. */
+function activeFromOf(next: Series, s: Series, plan: Plan, waiting: Slot[], now: LocalNow): string | null {
+	if (plan.days === 'same' && !plan.endChanged && plan.times === s.times) return s.activeFrom;
+	if (!next.rec) return null;
+	const visible = [...waiting, ...movedAhead(next, now)].map((x) => x.keyDate);
+	const from = latest(plan.floor ?? next.start, earliest(now.date, ...visible));
+	return from > next.start ? from : null;
+}
+
+/** Дні, на які зсув переніс уже дані й пропущені події: просити про них удруге не можна. */
+function closedDays(s: Series, was: Occurrence | null, o: Occurrence, plan: Plan, now: LocalNow): Slot[] {
+	if (plan.days !== 'shift' || !s.rec) return [];
+	return occurrences([s], '2000-01-01', now.date)
+		.filter((x) => !x.orphan && x.keyDate <= now.date && (x.dose || isDue(x, now)) && !sameSlot(x, o) && !(was && sameSlot(x, was)))
+		.map((x) => ({ from: x.keyDate, keyDate: plan.dayOf(x.keyDate)!, keyIdx: plan.hours[x.keyIdx] }))
+		.filter((x) => x.keyDate !== x.from);
+}
+
+/** Дні, які поділ із перенесенням назад віддав новій серії, хоч їхні записи лишилися в старій. */
+type Gap = { given: Slot[]; waiting: Slot | null };
+
+/** Та сама серія після правки; was — її подія, що чекала до зміни. */
+function rebuild(s: Series, o: Occurrence, f: SeriesInput, was: Occurrence | null, now: LocalNow, gap: Gap = { given: [], waiting: null }): Series {
+	const plan = planOf(s, o, f, was, now);
+	const { kind, title, note, notify } = f;
+	let next: Series = { ...s, kind, title, note, notify, start: plan.start, rec: plan.rec, times: plan.times, activeFrom: null, overrides: [], doses: [] };
+
+	// Куди перейшли відкрита подія, записи й подія, що чекала.
+	const ownDay = ownDayOf(next, s, o, plan);
+	next.doses = movedDoses(s, o, f, plan, ownDay, now);
+	const own = ownDay ? slotOn(next, plan, ownDay, o.keyIdx) : null;
+	let waited = plan.ownWaited ? own : null;
+	if (was && !plan.ownWaited) ({ slot: waited, rec: next.rec } = placeWaiting(next, was, own, plan));
+
+	// Винятки й сховане минуле.
+	next = carryOverrides(next, s, o, plan, now);
+	if (own) next = keepOwn(next, s, o, f, plan, own, now);
+	const ownVisible = own && !o.dose && (plan.dateChanged || o.date >= now.date);
+	next.activeFrom = activeFromOf(next, s, plan, [...(waited ? [waited] : []), ...(ownVisible ? [own] : [])], now);
+	const given = gap.given.map((x) => ({ ...x, keyIdx: plan.hours[x.keyIdx] }));
+	for (const slot of [...closedDays(s, was, o, plan, now), ...given]) {
+		const busy = [own, waited, ...next.overrides].some((x) => x && sameSlot(x, slot));
+		if (!busy && find(next, slot)?.dose === null) next = cancel(next, slot);
+	}
+
+	// Чекати може відкрита подія, якщо її перенесли, вона вже чекала або її час ще не минав.
+	const allowed: Slot[] = gap.waiting ? [{ keyDate: gap.waiting.keyDate, keyIdx: plan.hours[gap.waiting.keyIdx] }] : [];
+	if (own && !o.dose && (plan.dateChanged || plan.ownWaited || !isDue(o, now))) allowed.push(own);
+	const movedByHand = plan.ownWaited && (plan.dateChanged || !plan.ownTimeKept);
+	return was && waited && !movedByHand ? settleKeeping(next, allowed, was, waited, now) : settle(next, allowed, now);
+}
+
+// ——— Поділ ———
+
+const daysBefore = (s: Series, cut: string) => seriesDates(s, addDays(cut, -1));
+
+/** Серія, що закінчується напередодні cut, із записами до дня from; null, якщо показувати в ній нема чого. */
+function endBefore(s: Series, cut: string, from: string | null, now: LocalNow, superseded = false): Series | null {
+	const days = daysBefore(s, cut);
+	const doses = from ? s.doses.filter((d) => d.keyDate < from) : s.doses;
+	if (!doses.length && !days.some((d) => !s.activeFrom || d >= s.activeFrom)) return null;
 	const rec = s.rec!;
 	// Серію, що вже скінчилася раніше, не подовжуємо.
-	const ended = (rec.end.type === 'count' && before >= rec.end.count) || (rec.end.type === 'until' && rec.end.date < cut);
-	return {
+	const ended = (rec.end.type === 'count' && days.length >= rec.end.count) || (rec.end.type === 'until' && rec.end.date < cut);
+	const was = pendingOf(s, now);
+	const old: Series = {
 		...s,
 		rec: ended ? rec : { ...rec, end: { type: 'until', date: addDays(cut, -1) } },
 		overrides: s.overrides.filter((x) => x.keyDate < cut),
 		doses
 	};
+	return settle(old, was && !superseded ? [was] : [], now);
 }
 
-/**
- * Поділ не будить давнішу пропущену подію: якщо в старій серії почала б чекати інша, ніж до поділу,
- * недані події до cut ховаються.
- */
-function withoutWaking(s: Series, old: Series, cut: string, now: LocalNow): Series {
-	const woken = pendingOf(old, now);
-	if (!woken) return old;
+/** cut — день, перед яким закінчується стара серія. */
+function editNext(s: Series, o: Occurrence, f: SeriesInput, cut: string, createdAt: string, now: LocalNow): Change {
+	const [first] = daysFrom(s, o.keyDate);
 	const was = pendingOf(s, now);
-	return was && was.keyDate === woken.keyDate && was.keyIdx === woken.keyIdx ? old : { ...old, activeFrom: cut };
+	// Від запису «за попереднім графіком», після якого днів уже немає, відділяти нічого.
+	if (!first) return keep(rebuild(s, o, f, was, now));
+
+	const { dateChanged, stepChanged, endChanged } = intentOf(s, o, f);
+	const rule = s.rec!;
+	const before = daysBefore(s, first).length;
+	// 31 число, що в лютому стало 28-м: нова серія рахує від того самого початку, а дні до поділу ховає.
+	const sameStart = !dateChanged && numbered(rule) && dayOfMonth(s.start) !== dayOfMonth(first);
+	const hidden = latest(first, s.activeFrom ?? first);
+	const tail: Series = {
+		...s,
+		start: sameStart ? s.start : first,
+		rec: sameStart ? rule : longer(rule, -before),
+		activeFrom: sameStart || hidden > first ? hidden : null,
+		overrides: s.overrides.filter((x) => x.keyDate >= o.keyDate),
+		doses: s.doses.filter((d) => d.keyDate >= o.keyDate)
+	};
+	let { rec } = f;
+	// «Після N разів»: незмінене N — решта разів, введене людиною рахується від відкритої події.
+	if (rec && !stepChanged) rec = endChanged ? longer(rec, sameStart ? before : 0) : { ...rec, end: tail.rec!.end };
+
+	const inGap = (x: Slot) => x.keyDate >= cut && x.keyDate < o.keyDate;
+	const gap = { given: s.doses.filter(inGap), waiting: was && inGap(was) ? was : null };
+	const { id: _, ...next } = rebuild(tail, o, { ...f, rec }, was && was.keyDate >= o.keyDate ? was : null, now, gap);
+	// Нова подія, що вже чекає, заступає давнішу, як і в одній серії: два прохання про одну таблетку — подвійна доза.
+	const update = endBefore(s, cut, o.keyDate, now, !!pendingOf({ ...next, id: s.id }, now));
+	return { update, insert: [{ ...next, createdAt }], remove: !update };
 }
 
-/** Правило для нової серії з дня cut: «після N разів» отримує лише решту. */
-function remaining(rec: Rec, s: Series, cut: string): Rec {
-	if (rec.end.type !== 'count') return rec;
-	return { ...rec, end: { type: 'count', count: Math.max(1, rec.end.count - daysBefore(s, cut)) } };
+// ——— Дії ———
+
+/** Година, яку виняток «лише ця» бере з форми; other — чи змінено, крім неї, ще якісь години. */
+function ownTime(s: Series, o: Occurrence, f: SeriesInput): { time: string | null; other: boolean } {
+	if (openedForm(s, o).times.join() === sorted(f.times).join()) return { time: o.time, other: false };
+	const others = otherTimes(s, o);
+	const added = f.times.filter((t) => !others.includes(t));
+	return { time: added[0] ?? null, other: added.length > 1 || !others.every((t) => f.times.includes(t)) };
 }
 
-/** Стара серія закінчується напередодні cut; записи з дня from переходять у нову. */
-function split(s: Series, from: string, cut: string, next: SeriesInput, createdAt: string): Change {
-	const update = endBefore(s, cut, from, s.doses.filter((d) => d.keyDate < from));
-	const doses = remap(s.doses.filter((d) => d.keyDate >= from), s.times, next.times);
-	return { update, insert: [{ ...next, activeFrom: null, createdAt, overrides: [], doses }], remove: !update };
+/** Чи можна зберегти лише цю подію: виняток тримає тільки дату, годину й назву. */
+export function thisAllowed(s: Series, o: Occurrence, f: SeriesInput): boolean {
+	const same = s.kind === f.kind && s.note === f.note && s.notify.join() === f.notify.join();
+	return same && !o.orphan && ruleKept(s, o, f) && !ownTime(s, o, f).other;
 }
 
-function editAll(s: Series, o: Occurrence, f: SeriesInput, now: LocalNow): Change {
-	const shift = daysBetween(o.date, f.start);
-	const moved = movedRec(s.rec, o.date, f.start);
-	const withoutEnd = (r: Rec | null): Rec | null => r && { ...r, end: { type: 'never' } };
-	const restep = !sameRule(withoutEnd(moved), withoutEnd(f.rec));
-	const changed = shift !== 0 || !sameRule(moved, f.rec) || s.times.join() !== f.times.join();
-
-	// Нічого в графіку не змінилося: винятки лишаються, а нова назва доходить і до них.
-	if (!changed) {
-		const overrides = s.overrides.map((x) => (x.title === s.title ? { ...x, title: '' } : x));
-		return keep({ ...s, ...f, start: s.start, overrides });
-	}
-
-	const pending = pendingOf(s, now);
-	// Подія, що чекає, не має зникнути: відлік не пізніше за неї.
-	const anchor = pending ? earlier(f.start, addDays(pending.date, shift)) : f.start;
-	let start = anchor;
-	if (!f.rec) {
-		// Єдина подія стає саме на вибрану дату.
-		if (!restep) start = f.start;
-	} else if (!restep) {
-		start = addDays(s.start, shift);
-		// Місяці різної довжини: зсув на дні може зламати «N-й день тижня» або число. Тоді відлік, як для нового кроку.
-		if (shift && (f.rec.freq === 'month' || f.rec.freq === 'year')) {
-			const target = addDays(o.keyDate, shift);
-			const fits =
-				(f.rec.freq !== 'month' || monthModes(start).includes(f.rec.mode)) &&
-				seriesDates({ start, rec: withoutEnd(f.rec) }, target).at(-1) === target;
-			if (!fits) start = anchor;
-		}
-	}
-	// Минулі події за новим графіком заднім числом не з'являються; єдиній події ховати нічого.
-	const activeFrom = f.rec ? earlier(now.date, pending ? addDays(pending.date, Math.min(0, shift)) : now.date) : null;
-	return keep({ ...s, ...f, start, activeFrom, overrides: [], doses: remap(s.doses, s.times, f.times) });
+/** Змінює одну подію; інша через це чекати не починає. */
+function editOne(s: Series, o: Occurrence, change: { date: string; time: string | null; title: string; booked: boolean }, now: LocalNow): Change {
+	const was = pendingOf(s, now);
+	const revives = change.date !== o.date || change.time !== o.time || !isDue(o, now);
+	const allowed = [...(was ? [was] : []), ...(revives ? [o] : [])];
+	return keep(settle(withOverride(s, o, { cancelled: false, ...change }), allowed, now));
 }
 
 /** f.start — нова дата саме відкритої події o, а не початок серії. */
 export function editSeries(s: Series, o: Occurrence, f: SeriesInput, scope: Scope, now: LocalNow): Change {
-	if (!s.rec || scope === 'all') return editAll(s, o, f, now);
+	if (!s.rec || scope === 'all') return keep(rebuild(s, o, f, pendingOf(s, now), now));
 	if (scope === 'this') {
 		if (!thisAllowed(s, o, f)) throw new Error('Цю зміну не можна зберегти лише для однієї події.');
-		return withOverride(s, o, { cancelled: false, date: f.start, time: ownTime(s, o, f.times).time, title: f.title, booked: o.booked });
+		// Форма показує назву серії: незмінена не стирає власної назви події.
+		return editOne(s, o, { date: f.start, time: ownTime(s, o, f).time, title: f.title === s.title ? o.title : f.title, booked: o.booked }, now);
 	}
-	const rec = f.rec && ruleKept(s, o, f) ? remaining(f.rec, s, o.keyDate) : f.rec;
 	const createdAt = `${now.date}T${pad(Math.floor(now.min / 60))}:${pad(now.min % 60)}`;
 	// Дату перенесли назад: стара серія закінчується перед нею, щоб дні не подвоїлися.
-	const cut = earlier(o.keyDate, f.start);
-	const change = split(s, o.keyDate, cut, { ...f, rec }, createdAt);
-	return { ...change, update: change.update && withoutWaking(s, change.update, cut, now) };
+	const cut = f.start === o.date ? o.keyDate : earliest(o.keyDate, f.start);
+	return editNext(s, o, f, cut, createdAt, now);
 }
 
+/** Записи знищує лише видалення всієї серії. */
 export function deleteFrom(s: Series, o: Occurrence, scope: Scope, now: LocalNow): Change {
 	const removed: Change = { update: null, insert: [], remove: true };
 	if (!s.rec || scope === 'all') return removed;
-	if (scope === 'this') return withOverride(s, o, { cancelled: true, date: o.date, time: o.time, title: '', booked: false });
-	// З першого дня серія видаляється цілком; інакше всі записи лишаються в ній.
-	const update = endBefore(s, o.keyDate, o.keyDate, s.doses);
-	return update ? keep(withoutWaking(s, update, o.keyDate, now)) : removed;
+	if (scope === 'this') {
+		const was = pendingOf(s, now);
+		return keep(settle(cancel(s, o), was && !sameSlot(was, o) ? [was] : [], now));
+	}
+	const update = endBefore(s, o.keyDate, null, now);
+	return update ? keep(update) : removed;
 }
 
-export function bookVisit(s: Series, o: Occurrence, date: string, time: string | null): Change {
+export function bookVisit(s: Series, o: Occurrence, date: string, time: string | null, now: LocalNow): Change {
 	// Порожня назва у винятку — «як у серії», щоб перейменування дійшло й до візиту.
-	return withOverride(s, o, { cancelled: false, date, time, title: o.title === s.title ? '' : o.title, booked: true });
+	return editOne(s, o, { date, time, title: o.title === s.title ? '' : o.title, booked: true }, now);
 }
 
 /** Наступна подія й нова дата для неї, якщо цю дали не в той день. */
@@ -193,9 +448,11 @@ function shiftPlan(s: Series, o: Occurrence, givenDate: string) {
 	if (!counted) return null;
 	const next = nextAfter(s, o);
 	if (!next || next.keyDate <= o.keyDate) return null;
+	// Після o вже дали ще одну: відлік від давнішої поставив би наступну впритул до неї.
+	if (s.doses.some((d) => d.keyDate > o.keyDate)) return null;
 	const shifted = rec.freq === 'day' ? addDays(givenDate, rec.n) : addMonths(givenDate, rec.n * (rec.freq === 'year' ? 12 : 1));
 	if (shifted === next.date || (rec.end.type === 'until' && shifted > rec.end.date)) return null;
-	return { rec, next, shifted };
+	return { next, shifted };
 }
 
 /** Чи питати про наступну дату; null, якщо питати нема про що. */
@@ -205,10 +462,11 @@ export function shiftOffer(s: Series, o: Occurrence, givenDate: string): { plann
 }
 
 /** Ділить серію так, що подія після o стає shifted. */
-export function shiftNext(s: Series, o: Occurrence, givenDate: string): Change | null {
+export function shiftNext(s: Series, o: Occurrence, givenDate: string, now: LocalNow): Change | null {
 	const plan = shiftPlan(s, o, givenDate);
 	if (!plan) return null;
-	const { kind, title, note, times, notify } = s;
-	const cut = plan.next.keyDate;
-	return split(s, cut, cut, { kind, title, note, times, notify, start: plan.shifted, rec: remaining(plan.rec, s, cut) }, s.createdAt);
+	// Відлік іде від дня, коли дали, тож власний виняток наступної події вже не діє.
+	const plain = { ...s, overrides: s.overrides.filter((x) => !sameSlot(x, plan.next)) };
+	const next = find(plain, plan.next)!;
+	return editNext(plain, next, { ...openedForm(plain, next), start: plan.shifted }, next.keyDate, s.createdAt, now);
 }

@@ -26,6 +26,8 @@ const toMin = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slic
 /** Скільки хвилин тому настав момент; від'ємне, якщо він попереду. */
 const minutesSince = (date: string, time: string, now: LocalNow) => daysBetween(date, now.date) * DAY_MIN + now.min - toMin(time);
 const overdue = (o: Occurrence, now: LocalNow) => minutesSince(o.date, o.time ?? '00:00', now);
+/** Чи час події вже настав. */
+export const isDue = (o: Occurrence, now: LocalNow) => overdue(o, now) >= 0;
 const sameKey = (a: Key, b: Key) => a.seriesId === b.seriesId && a.keyDate === b.keyDate && a.keyIdx === b.keyIdx;
 const keyOf = ({ seriesId, keyDate, keyIdx }: Key): Key => ({ seriesId, keyDate, keyIdx });
 

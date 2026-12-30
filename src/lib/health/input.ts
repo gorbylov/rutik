@@ -1,4 +1,5 @@
 // Перевірка форми події: єдиний захист від сторонніх даних. Чисті функції.
+import { sameRule } from './edit';
 import { monthModes, seriesDates } from './recurrence';
 import type { End, Rec, SeriesInput } from './types';
 
@@ -42,7 +43,7 @@ function parseEnd(raw: unknown): End {
 	return { type: 'until', date: raw.date };
 }
 
-function parseRec(raw: unknown, start: string): Rec | null {
+function parseRec(raw: unknown, start: string, opened?: SeriesInput): Rec | null {
 	if (raw === null) return null;
 	check(isObject(raw));
 	const { freq, n, weekdays, mode } = raw;
@@ -51,7 +52,6 @@ function parseRec(raw: unknown, start: string): Rec | null {
 	check(Array.isArray(weekdays) && weekdays.every((w) => isInt(w, 0, 6)));
 	check(oneOf(['date', 'nth', 'last'] as const, mode));
 	check(freq !== 'week' || weekdays.length);
-	check(freq !== 'month' || monthModes(start).includes(mode));
 	const rec: Rec = {
 		freq,
 		n,
@@ -59,12 +59,16 @@ function parseRec(raw: unknown, start: string): Rec | null {
 		mode: freq === 'month' ? mode : 'date',
 		end: parseEnd(raw.end)
 	};
+	// Подію могли перенести туди, де правило серії неможливе: незмінене людиною не перевіряємо.
+	const before = opened?.start === start ? opened.rec : null;
+	check(freq !== 'month' || monthModes(start).includes(mode) || (before?.freq === freq && before.mode === mode));
+	if (before && sameRule(before, rec)) return rec;
 	// «До дати», раніше за перший день за правилом, лишило б серію без жодної події.
 	check(rec.end.type !== 'until' || seriesDates({ start, rec }, rec.end.date).length, ENDS_BEFORE_START);
 	return rec;
 }
 
-function parse(raw: unknown): SeriesInput {
+function parse(raw: unknown, opened?: SeriesInput): SeriesInput {
 	check(typeof raw === 'string');
 	const data: unknown = JSON.parse(raw);
 	check(isObject(data));
@@ -85,15 +89,15 @@ function parse(raw: unknown): SeriesInput {
 		note,
 		start,
 		times: [...(times as string[])].sort(),
-		rec: parseRec(data.rec, start),
+		rec: parseRec(data.rec, start, opened),
 		notify: unique(notify as number[]).sort((a, b) => a - b)
 	};
 }
 
-/** JSON із форми → нормалізована серія; зайві поля не копіюються. */
-export function parseSeries(raw: unknown): { ok: true; value: SeriesInput } | { ok: false; message: string } {
+/** JSON із форми → нормалізована серія; зайві поля не копіюються. opened — openedForm події, яку змінюють. */
+export function parseSeries(raw: unknown, opened?: SeriesInput): { ok: true; value: SeriesInput } | { ok: false; message: string } {
 	try {
-		return { ok: true, value: parse(raw) };
+		return { ok: true, value: parse(raw, opened) };
 	} catch (e) {
 		return { ok: false, message: e instanceof Rejected ? e.message : INVALID };
 	}

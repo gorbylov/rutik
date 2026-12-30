@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { bookVisit, deleteFrom, editSeries, movedRec, ruleKept, sameRule, shiftNext, shiftOffer, thisAllowed } from './edit';
+import { bookVisit, type Change, deleteFrom, editSeries, movedRec, openedForm, ruleKept, sameRule, shiftNext, shiftOffer, thisAllowed } from './edit';
 import { findOccurrence, occurrences, seriesDates } from './recurrence';
 import { pendingOf } from './status';
 import { at, dose, rec, series } from './testkit';
@@ -35,7 +35,7 @@ test('moving a weekly event to another weekday is not a rule change', () => {
 	const s = series({ start: '2026-12-02', rec: rec({ freq: 'week', weekdays: [2], end: { type: 'count', count: 8 } }) }), o = occ(s, '2026-12-30');
 	const f = input(s, { start: '2026-12-31', rec: { ...s.rec!, weekdays: [3] } });
 	expect(ruleKept(s, o, f)).toBe(true);
-	expect(editSeries(s, o, f, 'this', now).update!.overrides).toMatchObject([{ keyDate: '2026-12-30', date: '2026-12-31' }]);
+	expect(editSeries(s, o, f, 'this', now).update!.overrides).toContainEqual(expect.objectContaining({ keyDate: '2026-12-30', date: '2026-12-31' }));
 	expect(dates(editSeries(s, o, f, 'next', now).insert[0], 9)).toEqual(['2026-12-31', '2027-01-07', '2027-01-14', '2027-01-21']);
 	expect(editSeries(s, o, f, 'all', now).update!.start).toBe('2026-12-03');
 	expect(ruleKept(s, o, { ...f, rec: { ...f.rec!, n: 2 } })).toBe(false);
@@ -63,17 +63,20 @@ test('delete by scope', () => {
 	const s = course();
 	expect(deleteFrom(s, occ(s, '2026-12-31', 1), 'this', now).update!.overrides).toMatchObject([{ keyDate: '2026-12-31', keyIdx: 1, cancelled: true }]);
 	expect(dates(deleteFrom(s, occ(s, '2026-12-31'), 'next', now).update!, 9)).toHaveLength(3);
-	expect(deleteFrom(s, occ(s, '2026-12-28'), 'next', now).remove).toBe(true);
+	// З першого дня: записи лишаються самі, без днів; порожня серія видаляється.
+	const first = deleteFrom(s, occ(s, '2026-12-28'), 'next', now);
+	expect([first.remove, first.update!.doses, dates(first.update!)]).toEqual([false, s.doses, []]);
+	expect(deleteFrom({ ...s, doses: [] }, occ(s, '2026-12-28'), 'next', now).remove).toBe(true);
 	expect(deleteFrom(s, occ(s, '2026-12-31'), 'all', now).remove).toBe(true);
 });
 test('bookVisit moves one event', () => {
 	const s = series({ kind: 'vaccine', start: '2027-01-09', rec: rec({ freq: 'year' }) });
-	expect(bookVisit(s, occ(s, '2027-01-09'), '2027-01-08', '10:00').update!.overrides).toMatchObject([{ date: '2027-01-08', time: '10:00', booked: true }]);
+	expect(bookVisit(s, occ(s, '2027-01-09'), '2027-01-08', '10:00', now).update!.overrides).toMatchObject([{ date: '2027-01-08', time: '10:00', booked: true }]);
 });
 test('shift is offered for a late day and moves the following ones', () => {
 	const s = series({ start: '2026-11-26', doses: [dose('2026-11-26'), dose('2026-12-26', { givenDate: '2026-12-30' })] }), o = occ(s, '2026-12-26');
 	expect(shiftOffer(s, o, '2026-12-30')).toEqual({ planned: '2027-01-26', shifted: '2027-01-30' });
-	expect(dates(shiftNext(s, o, '2026-12-30')!.insert[0])).toEqual(['2027-01-30', '2027-02-28', '2027-03-30']);
+	expect(dates(shiftNext(s, o, '2026-12-30', now)!.insert[0])).toEqual(['2027-01-30', '2027-02-28', '2027-03-30']);
 });
 test('shift is not offered on time, daily, with hours, weekly or without a next event', () => {
 	const none = (p: Partial<Series>, given = '2026-12-31') => { const s = series({ start: '2026-12-30', ...p }); return shiftOffer(s, occ(s, '2026-12-30'), given); };
@@ -90,9 +93,11 @@ test('sameRule compares only what takes effect', () => {
 	expect(sameRule(null, null)).toBe(true);
 	expect(sameRule(rec(), null)).toBe(false);
 });
-test('movedRec: the only weekday follows the date, an impossible month mode becomes date', () => {
+test('movedRec: the weekday of the old date follows the date, an impossible month mode becomes date', () => {
 	expect(movedRec(rec({ freq: 'week', weekdays: [2] }), '2026-12-30', '2026-12-31')!.weekdays).toEqual([3]);
-	expect(movedRec(rec({ freq: 'week', weekdays: [0, 2] }), '2026-12-30', '2026-12-31')!.weekdays).toEqual([0, 2]);
+	expect(movedRec(rec({ freq: 'week', weekdays: [0, 2] }), '2026-12-30', '2026-12-31')!.weekdays).toEqual([0, 3]);
+	expect(movedRec(rec({ freq: 'week', weekdays: [0, 2] }), '2026-12-30', '2027-01-04')!.weekdays).toEqual([0]);
+	expect(movedRec(rec({ freq: 'week', weekdays: [0, 2] }), '2026-12-29', '2026-12-31')!.weekdays).toEqual([0, 2]);
 	expect(movedRec(rec({ mode: 'last' }), '2026-12-30', '2026-12-10')!.mode).toBe('date');
 	expect(movedRec(rec({ mode: 'last' }), '2026-12-30', '2026-12-30')!.mode).toBe('last');
 	expect(movedRec(null, '2026-12-30', '2026-12-31')).toBeNull();
@@ -103,13 +108,13 @@ test('next: an earlier pending event stays pending in the old series', () => {
 	expect(pendingOf(c.update!, now)?.keyDate).toBe('2026-12-26');
 	expect(c.insert[0]).toMatchObject({ start: '2027-01-28', activeFrom: null, createdAt: '2026-12-30T09:00' });
 });
-test('next: overrides of kept days stay, later ones are dropped, orphan doses follow their day', () => {
+test('next: overrides and orphan doses follow their day', () => {
 	const s = course();
 	s.overrides = [over('2026-12-29', { cancelled: true }), over('2027-01-02', { cancelled: true })];
 	s.doses = [dose('2026-12-20'), dose('2027-01-20')];
 	const c = editSeries(s, occ(s, '2026-12-31'), input(s, { start: '2026-12-31' }), 'next', now);
 	expect(c.update!.overrides).toEqual([s.overrides[0]]);
-	expect(c.insert[0].overrides).toEqual([]);
+	expect(c.insert[0].overrides).toEqual([s.overrides[1]]);
 	expect([c.update!.doses, c.insert[0].doses]).toEqual([[s.doses[0]], [s.doses[1]]]);
 });
 test('from the first day a series with earlier orphan doses is kept', () => {
@@ -131,8 +136,10 @@ test('delete next keeps the doses of the removed days', () => {
 test('a series without repetition is always edited and deleted as a whole', () => {
 	const s = series({ start: '2027-01-09', rec: null, overrides: [over('2027-01-09', { date: '2027-01-08', time: '10:00', booked: true })] });
 	const o = occ(s, '2027-01-09');
-	const u = editSeries(s, o, input(s, { start: '2027-01-10' }), 'this', now).update!;
-	expect([u.start, u.overrides, u.activeFrom]).toEqual(['2027-01-10', [], null]);
+	const u = editSeries(s, o, { ...openedForm(s, o), start: '2027-01-10' }, 'this', now).update!;
+	expect([u.start, u.activeFrom]).toEqual(['2027-01-10', null]);
+	// Людина змінила дату, а не годину візиту.
+	expect(occurrences([u], '2027-01-01', '2027-01-31')).toMatchObject([{ date: '2027-01-10', time: '10:00', booked: true }]);
 	const past = editSeries(s, o, input(s, { start: '2026-12-20' }), 'all', now).update!;
 	expect(pendingOf(past, now)?.date).toBe('2026-12-20');
 	const renamed = editSeries(s, o, input(s, { start: '2027-01-10', title: 'Сказ' }), 'all', now).update!;
@@ -141,23 +148,26 @@ test('a series without repetition is always edited and deleted as a whole', () =
 });
 test('all: a new title reaches a booked visit, which keeps its date', () => {
 	const s = series({ kind: 'vaccine', start: '2027-01-09', rec: rec({ freq: 'year' }) });
-	const booked = bookVisit(s, occ(s, '2027-01-09'), '2027-01-08', '10:00').update!;
-	const u = editSeries(booked, occ(booked, '2027-01-09'), input(booked, { start: '2027-01-08', title: 'Сказ' }), 'all', now).update!;
+	const booked = bookVisit(s, occ(s, '2027-01-09'), '2027-01-08', '10:00', now).update!;
+	const u = editSeries(booked, occ(booked, '2027-01-09'), { ...openedForm(booked, occ(booked, '2027-01-09')), title: 'Сказ' }, 'all', now).update!;
 	expect(occurrences([u], '2027-01-01', '2027-01-31')).toMatchObject([{ date: '2027-01-08', time: '10:00', booked: true, title: 'Сказ' }]);
 });
-test('all: a day shift that would break the month rule counts from the opened event', () => {
-	// 25 листопада — четверта середа; +5 днів дало б п’яту, якої правило «в N-й день» не має.
+test('all: a month shift keeps every event, the number of times and the day of the month', () => {
+	// Зсув на дні дав би п’яту середу; відлік іде місяцями назад від нової дати.
 	const s = series({ start: '2026-11-25', rec: rec({ mode: 'nth' }), doses: [dose('2026-11-25'), dose('2026-12-23')] });
 	const u = editSeries(s, occ(s, '2027-01-27'), input(s, { start: '2027-02-01' }), 'all', now).update!;
-	expect(u.start).toBe('2027-02-01');
-	const long = series({ start: '2027-02-10', rec: rec() });
-	const moved = editSeries(long, occ(long, '2027-12-10'), input(long, { start: '2028-01-10' }), 'all', now).update!;
-	expect(dates(moved, 1)).toEqual(['2028-01-10']);
+	expect(dates(u)).toEqual(['2026-12-07', '2027-01-04', '2027-02-01']);
+	// 23 грудня дано: його новий день, 4 січня, дози не просить.
+	expect(occurrences([u], '2026-12-30', '2027-02-28').map((o) => o.date)).toEqual(['2027-02-01']);
+	const long = series({ start: '2027-02-10', rec: rec({ end: { type: 'count', count: 12 } }) });
+	const moved = editSeries(long, occ(long, '2027-12-10'), input(long, { start: '2027-12-31' }), 'all', now).update!;
+	const shown = occurrences([moved], '2027-01-01', '2029-01-01').map((o) => o.date);
+	expect([shown.length, shown[0], shown[1], shown[10]]).toEqual([12, '2027-02-28', '2027-03-31', '2027-12-31']);
 });
 test('shift keeps the remaining count, the old series ends and the input is untouched', () => {
 	const s = series({ start: '2026-11-26', rec: rec({ end: { type: 'count', count: 4 } }), doses: [dose('2026-12-26', { givenDate: '2026-12-30' })] });
 	const copy = structuredClone(s);
-	const c = shiftNext(s, occ(s, '2026-12-26'), '2026-12-30')!;
+	const c = shiftNext(s, occ(s, '2026-12-26'), '2026-12-30', now)!;
 	expect(dates(c.update!, 9)).toEqual(['2026-11-26', '2026-12-26']);
 	expect(dates(c.insert[0], 9)).toEqual(['2027-01-30', '2027-02-28']);
 	expect([c.update!.doses.length, c.insert[0].doses.length]).toEqual([1, 0]);
@@ -169,7 +179,7 @@ test('shift keeps the remaining count, the old series ends and the input is unto
 test('shift is not offered past the end of the rule', () => {
 	const s = series({ start: '2026-11-26', rec: rec({ end: { type: 'until', date: '2027-01-26' } }) });
 	expect(shiftOffer(s, occ(s, '2026-12-26'), '2026-12-30')).toBeNull();
-	expect(shiftNext(s, occ(s, '2026-12-26'), '2026-12-30')).toBeNull();
+	expect(shiftNext(s, occ(s, '2026-12-26'), '2026-12-30', now)).toBeNull();
 });
 
 // Щосереди: 9-го дано, 16-те пропущене, 23-тє чекає, 30-те попереду.
@@ -182,7 +192,7 @@ const oldAfter = (s: Series, keyDate: string, now = tuesday) => [
 
 test('a split does not wake an older missed event', () => {
 	for (const u of oldAfter(weekly(), '2026-12-23')) {
-		expect([u.activeFrom, pendingOf(u, tuesday)]).toEqual(['2026-12-23', null]);
+		expect([u.activeFrom, pendingOf(u, tuesday)]).toEqual(['2026-12-16', null]);
 		expect(u.doses).toHaveLength(1);
 	}
 });
@@ -205,7 +215,8 @@ test('next with an earlier date ends the old series before it', () => {
 	expect(dates(c.update!, 9)).toEqual(['2026-12-28']);
 	expect(dates(c.insert[0], 9)).toEqual(['2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01']);
 	expect(c.update!.doses).toEqual(s.doses.slice(0, 2));
-	expect(c.insert[0].doses).toEqual([s.doses[2]]);
+	// Запис відкритої події переходить на її нову дату.
+	expect(c.insert[0].doses).toEqual([{ ...s.doses[2], keyDate: '2026-12-29' }]);
 	const first = editSeries(s, occ(s, '2026-12-31'), input(s, { start: '2026-12-27' }), 'next', now);
 	expect([first.remove, first.update!.doses.length, dates(first.update!).length]).toEqual([false, 2, 0]);
 });
@@ -254,4 +265,134 @@ test.each<Partial<SeriesInput>>([
 test('this is offered for a new title and date', () => {
 	const s = two();
 	expect(thisAllowed(s, occ(s, '2026-12-31', 0), input(s, { title: 'Інший', start: '2027-01-02' }))).toBe(true);
+});
+
+// ——— Сценарії рецензії: точні дати ———
+
+const upcoming = (list: Pick<Series, 'id'>[] | Series[], from = '2026-12-30', to = '2027-03-31') => occurrences(list as Series[], from, to).filter((o) => !o.dose).map((o) => o.date);
+const result = (c: Change): Series[] => [...(c.update ? [c.update] : []), ...c.insert.map((x, i) => ({ ...x, id: 10 + i }))];
+const asks = (c: Change, at = now) => result(c).flatMap((s) => pendingOf(s, at)?.date ?? []);
+const given = (...days: string[]) => days.map((d) => dose(d));
+/** Зміна через форму, відкриту на події. */
+const edit = (s: Series, o: ReturnType<typeof occ>, patch: Partial<SeriesInput>, scope: 'this' | 'next' | 'all', at = now) => {
+	const f = openedForm(s, o);
+	const start = patch.start ?? f.start;
+	return editSeries(s, o, { ...f, rec: movedRec(f.rec, f.start, start), ...patch }, scope, at);
+};
+
+test('openedForm shows the date and hour of the event itself', () => {
+	const s = series({ start: '2026-12-28', times: ['08:00', '20:00'], rec: rec({ freq: 'day' }) });
+	const form = (p: Partial<Override>) => {
+		const x = { ...s, overrides: [over('2026-12-30', { keyIdx: 1, ...p })] };
+		const { start, times } = openedForm(x, occ(x, '2026-12-30', 1));
+		return [start, ...times];
+	};
+	expect(form({ time: '21:30' })).toEqual(['2026-12-30', '08:00', '21:30']);
+	expect(form({ time: '07:00', date: '2026-12-31' })).toEqual(['2026-12-31', '07:00', '08:00']);
+	expect(form({ time: null })).toEqual(['2026-12-30', '08:00']);
+	expect(form({ time: '08:00' })).toEqual(['2026-12-30', '08:00']);
+	const visit = series({ start: '2027-01-09', rec: null, overrides: [over('2027-01-09', { time: '10:00' })] });
+	expect(openedForm(visit, occ(visit, '2027-01-09')).times).toEqual(['10:00']);
+});
+test('C2: the dose of a moved given event follows it', () => {
+	const s = series({ start: '2026-12-29', rec: null, doses: [dose('2026-12-29', { note: 'Клініка' })] });
+	const c = edit(s, occ(s, '2026-12-29'), { start: '2026-12-28' }, 'all');
+	expect([c.update!.start, asks(c)]).toEqual(['2026-12-28', []]);
+	expect(c.update!.doses).toEqual([{ ...s.doses[0], keyDate: '2026-12-28' }]);
+	const m = series({ start: '2026-11-26', doses: given('2026-11-26', '2026-12-26') });
+	for (const scope of ['all', 'next'] as const) {
+		const moved = edit(m, occ(m, '2026-12-26'), { start: '2026-12-28' }, scope);
+		expect(asks(moved)).toEqual([]);
+		expect(upcoming(result(moved))[0]).toBe('2027-01-28');
+	}
+});
+test('I1: all keeps an overdue event that had been moved later', () => {
+	const s = series({ start: '2026-10-20', overrides: [over('2026-12-20', { date: '2026-12-28' })], doses: given('2026-10-20', '2026-11-20') });
+	const o = occ(s, '2026-12-20');
+	expect(asks(edit(s, o, { times: ['08:00'] }, 'all'))).toEqual(['2026-12-28']);
+	expect(asks(edit(s, o, { rec: rec({ end: { type: 'count', count: 9 } }) }, 'all'))).toEqual(['2026-12-28']);
+	expect(asks(edit(s, o, { rec: rec({ n: 2 }) }, 'all'))).toEqual(['2026-12-28']);
+});
+test('I2: a change of one event does not wake an older one', () => {
+	const s = weekly(), o = occ(s, '2026-12-23');
+	expect(asks(deleteFrom(s, o, 'this', tuesday), tuesday)).toEqual([]);
+	expect(asks(edit(s, o, { start: '2027-01-02' }, 'this', tuesday), tuesday)).toEqual([]);
+	const v = series({ kind: 'vaccine', start: '2024-12-20', rec: rec({ freq: 'year' }), doses: given('2024-12-20') });
+	const c = bookVisit(v, occ(v, '2026-12-20'), '2027-01-05', '10:00', now);
+	expect([asks(c), upcoming(result(c))]).toEqual([[], ['2027-01-05']]);
+	expect(asks(c, at('2027-01-05T10:00'))).toEqual(['2027-01-05']);
+});
+test.each([[['08:00']], [['09:00']], [[]]])('I3: hours %j after the evening dose do not ask for the missed morning one', (times) => {
+	const s = series({ start: '2026-12-28', times: ['08:00', '20:00'], rec: rec({ freq: 'day' }), doses: [dose('2026-12-30', { keyIdx: 1 })] });
+	const late = at('2026-12-30T21:00');
+	for (const scope of ['all', 'next'] as const) {
+		for (const o of [occ(s, '2026-12-30', 0), occ(s, '2026-12-30', 1), occ(s, '2026-12-31', 0)]) {
+			const c = editSeries(s, o, { ...openedForm(s, o), times }, scope, late);
+			expect(asks(c, late)).toEqual([]);
+			expect(upcoming(result(c), '2026-12-31', '2027-01-01')).toEqual(['2026-12-31', '2027-01-01']);
+		}
+	}
+});
+test('I4: moving dates does not ask again right after a dose', () => {
+	const m = series({ start: '2026-10-26', doses: given('2026-10-26', '2026-11-26', '2026-12-26') });
+	for (const start of ['2027-01-30', '2027-01-31']) {
+		const c = edit(m, occ(m, '2027-01-26'), { start }, 'all');
+		expect([asks(c), upcoming(result(c), '2026-12-30', '2027-02-10')]).toEqual([[], [start]]);
+	}
+	const w = weekly({ doses: given('2026-12-09', '2026-12-16', '2026-12-23') });
+	const c = edit(w, occ(w, '2026-12-16'), { start: '2026-12-17' }, 'next', tuesday);
+	expect([asks(c, tuesday), upcoming(result(c))[0]]).toEqual([[], '2026-12-31']);
+});
+test('I5: one weekday of several moves with its event', () => {
+	const s = series({ start: '2026-12-07', rec: rec({ freq: 'week', weekdays: [0, 2] }), doses: given('2026-12-07', '2026-12-28') });
+	const o = occ(s, '2026-12-30');
+	const all = edit(s, o, { start: '2026-12-31' }, 'all');
+	expect([all.update!.start, all.update!.rec!.weekdays]).toEqual(['2026-12-07', [0, 3]]);
+	expect(all.update!.doses).toEqual(s.doses);
+	const next = edit(s, o, { start: '2026-12-31' }, 'next');
+	for (const c of [all, next]) expect(upcoming(result(c), '2026-12-30', '2027-01-08')).toEqual(['2026-12-31', '2027-01-04', '2027-01-07']);
+});
+test('I6: next from a short month keeps the day of the month', () => {
+	const s = series({ start: '2026-08-31', rec: rec({ end: { type: 'count', count: 9 } }) });
+	const c = edit(s, occ(s, '2027-02-28'), { note: 'інше' }, 'next');
+	expect(c.insert[0]).toMatchObject({ start: '2026-08-31', activeFrom: '2027-02-28' });
+	expect(occurrences([{ ...c.insert[0], id: 10 }], '2026-01-01', '2028-01-01').map((o) => o.date)).toEqual(['2027-02-28', '2027-03-31', '2027-04-30']);
+	// Повторна правка нової серії не відкриває днів, що лишилися в старій.
+	const tail = { ...c.insert[0], id: 10 };
+	const again = edit(tail, occ(tail, '2027-03-31'), { start: '2027-03-30' }, 'all').update!;
+	expect(upcoming([again], '2026-01-01', '2028-01-01')).toEqual(['2027-02-28', '2027-03-30', '2027-04-30']);
+	const leap = series({ start: '2024-02-29', rec: rec({ freq: 'year' }) });
+	const y = edit(leap, occ(leap, '2027-02-28'), { note: 'інше' }, 'next');
+	expect(upcoming(result(y), '2027-01-01', '2028-12-31')).toEqual(['2027-02-28', '2028-02-29']);
+	const n2 = edit(s, occ(s, '2027-02-28'), { rec: rec({ n: 2 }) }, 'next');
+	expect(upcoming([{ ...n2.insert[0], id: 10 }], '2026-01-01', '2027-07-01')).toEqual(['2027-02-28', '2027-04-30', '2027-06-30']);
+});
+test('I7: delete next from the first day keeps the records', () => {
+	const s = weekly({ doses: given('2026-12-09', '2026-12-16') });
+	const c = deleteFrom(s, occ(s, '2026-12-09'), 'next', tuesday);
+	expect([c.remove, c.update!.doses, upcoming(result(c), '2026-01-01', '2028-01-01')]).toEqual([false, s.doses, []]);
+});
+test('all: an own hour changed in the form becomes the hour of the series', () => {
+	const s = { ...two(), overrides: [over('2026-12-31', { keyIdx: 1, time: '21:30' }), over('2027-01-02', { keyIdx: 1, time: '20:00', date: '2027-01-03' })] };
+	const u = edit(s, occ(s, '2026-12-31', 1), { times: ['08:00', '22:00'] }, 'all').update!;
+	expect(u.times).toEqual(['08:00', '22:00']);
+	expect(occurrences([u], '2026-12-31', '2027-01-03').map((o) => o.time)).toEqual(['08:00', '22:00', '08:00', '22:00', '08:00', '08:00', '22:00', '22:00']);
+	// Змінено іншу годину: своя лишається своєю, вечірня година серії не міняється.
+	const other = edit(s, occ(s, '2026-12-31', 1), { times: ['09:00', '21:30'] }, 'all').update!;
+	expect([other.times, occ(other, '2026-12-31', 1).time]).toEqual([['09:00', '20:00'], '21:30']);
+});
+test('records never share a key: a dose moved onto a given day keeps both', () => {
+	const s = weekly({ doses: given('2026-12-09', '2026-12-16', '2026-12-23') });
+	const u = edit(s, occ(s, '2026-12-23'), { start: '2026-12-16' }, 'all', tuesday).update!;
+	expect(u.doses.map((d) => [d.givenDate, d.keyDate, d.keyIdx])).toEqual([['2026-12-09', '2026-12-09', 0], ['2026-12-16', '2026-12-16', 1], ['2026-12-23', '2026-12-16', 0]]);
+});
+test('a dose recorded ahead moves with its event', () => {
+	const s = weekly({ doses: [...given('2026-12-09', '2026-12-16', '2026-12-23'), dose('2026-12-30', { givenDate: '2026-12-29' })] });
+	const u = edit(s, occ(s, '2027-01-06'), { start: '2027-01-07' }, 'all', tuesday).update!;
+	expect(u.doses.at(-1)).toEqual({ ...s.doses.at(-1)!, keyDate: '2026-12-31' });
+	expect(upcoming([u], '2026-12-29', '2027-01-15')).toEqual(['2027-01-07', '2027-01-14']);
+});
+test('shift is not offered when a later event has already been given', () => {
+	const s = series({ start: '2026-10-09', doses: given('2026-10-09', '2026-11-09', '2026-12-09') });
+	expect(shiftOffer(s, occ(s, '2026-11-09'), '2026-11-12')).toBeNull();
 });

@@ -1,0 +1,32 @@
+import { expect, test } from 'vitest';
+import { parseSeries } from './input';
+
+const good = { kind: 'pill', title: ' Від кліщів ', note: '', start: '2026-12-30', times: ['20:00', '08:00'], rec: { freq: 'week', n: 1, weekdays: [4, 2, 2], mode: 'date', end: { type: 'never' } }, notify: [1440, 0, 0] };
+test('normalises a valid series', () => {
+	expect(parseSeries(JSON.stringify(good))).toMatchObject({ ok: true, value: { title: 'Від кліщів', times: ['08:00', '20:00'], rec: { weekdays: [2, 4] }, notify: [0, 1440] } });
+	expect(parseSeries(JSON.stringify({ ...good, rec: null, times: [] })).ok).toBe(true);
+});
+test.each<[object, string]>([
+	[{ title: '   ' }, 'Впишіть назву.'],
+	[{ times: ['08:00', '08:00'] }, 'Два однакові часи. Змініть один із них.'],
+	[{ rec: { ...good.rec, end: { type: 'until', date: '2026-12-29' } } }, 'Повторення закінчується раніше, ніж починається.'],
+	...[
+		{ title: 'х'.repeat(61) }, { note: 'х'.repeat(301) }, { kind: 'syrup' }, { start: '2026-13-01' }, { start: '2027-02-29' }, { start: '1999-12-31' },
+		{ times: ['25:00'] }, { times: ['1:00', '2:00', '3:00', '4:00', '5:00'] }, { times: '08:00' }, { notify: [5] }, { rec: 'daily' },
+		{ rec: { ...good.rec, weekdays: [] } }, { rec: { ...good.rec, weekdays: [7] } }, { rec: { ...good.rec, n: 0 } }, { rec: { ...good.rec, n: '2' } }, { rec: { ...good.rec, n: 100 } },
+		{ rec: { ...good.rec, freq: 'month', mode: 'nth' } }, { rec: { ...good.rec, end: { type: 'count', count: 366 } } }
+	].map((p): [object, string] => [p, 'Невірні дані події.'])
+])('rejects %j', (patch, message) => { expect(parseSeries(JSON.stringify({ ...good, ...patch }))).toEqual({ ok: false, message }); });
+test.each(['', 'x', '[]', 'null', null, 7])('rejects raw %s', (raw) => { expect(parseSeries(raw)).toEqual({ ok: false, message: 'Невірні дані події.' }); });
+test('unknown fields are dropped and unused ones normalised', () => {
+	const raw = { ...good, id: 5, doses: [1], rec: { ...good.rec, freq: 'day', mode: 'last', extra: 1, end: { type: 'count', count: 3, date: 'x' } } };
+	const r = parseSeries(JSON.stringify(raw));
+	expect(r.ok && r.value).toEqual({
+		kind: 'pill', title: 'Від кліщів', note: '', start: '2026-12-30', times: ['08:00', '20:00'], notify: [0, 1440],
+		rec: { freq: 'day', n: 1, weekdays: [], mode: 'date', end: { type: 'count', count: 3 } }
+	});
+});
+test('accepts the month modes the start offers and an end on the start day', () => {
+	const rule = { ...good.rec, freq: 'month', mode: 'last', end: { type: 'until', date: '2026-12-30' } };
+	expect(parseSeries(JSON.stringify({ ...good, rec: rule })).ok).toBe(true);
+});

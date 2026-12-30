@@ -1,5 +1,5 @@
 // Запити до таблиць health_*. Кожна зміна блокує рядок серії й запам'ятовує, як було, для «Скасувати».
-import { asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import type { Change } from '../../health/edit';
 import { clockOf, localNow } from '../../health/dates';
 import { findOccurrence } from '../../health/recurrence';
@@ -8,7 +8,7 @@ import { localToUtc } from '../../walks/time';
 import { config } from '../config';
 import { db } from '../db';
 import { healthDoses, healthItems, healthOverrides, healthRemindersSent, users } from '../db/schema';
-import { remember, take, type Stored } from './undo';
+import { putBack, remember, take, type Stored, type UndoEntry } from './undo';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type NewSeries = Omit<Series, 'id'> & { id?: number };
@@ -77,7 +77,10 @@ export async function getSeries(id: number): Promise<Series | null> {
 
 // ——— Запис ———
 
-/** Зміни тих самих серій стають у чергу. Повертає ті з ids, що ще є. */
+/**
+ * Зміни тих самих серій стають у чергу. Повертає заблоковані: кого немає серед них, ту серію чіпати не можна,
+ * навіть якщо наступний запит її вже бачить.
+ */
 async function lock(tx: Tx, ids: number[]): Promise<{ id: number }[]> {
 	return tx.select({ id: healthItems.id }).from(healthItems).where(inArray(healthItems.id, ids)).orderBy(asc(healthItems.id)).for('update');
 }
@@ -156,7 +159,7 @@ export async function createSeries(f: SeriesInput, now: Date): Promise<{ id: num
 /** Блокує серію (select … for update), викликає fn, застосовує Change. gone: серії немає або fn повернула null. */
 export async function mutate(id: number, now: Date, fn: (s: Series) => Change | null): Promise<{ ok: true; undoId: string } | { ok: false }> {
 	const entry = await db.transaction(async (tx) => {
-		await lock(tx, [id]);
+		if (!(await lock(tx, [id])).length) return null;
 		const { series: before, stored } = await read(tx, [id]);
 		const change = before[0] && fn(before[0]);
 		if (!change) return null;
@@ -198,37 +201,60 @@ export async function removeDose(key: Key, now: Date): Promise<{ ok: true; undoI
 export async function undo(undoId: string, now: Date): Promise<boolean> {
 	const e = take(undoId, now);
 	if (!e) return false;
-	return db.transaction(async (tx) => {
-		await lock(tx, e.ids);
-		const { series: current } = await read(tx, e.ids);
-		if (JSON.stringify(current) !== JSON.stringify(e.after)) return false;
-		// Видалення серії забирає позначки, тож і давні, і поставлені після зміни кладуться назад.
-		const restored = e.before.map((s) => s.id);
-		const since = await tx.select().from(healthRemindersSent).where(inArray(healthRemindersSent.itemId, restored));
-		const marks = [...e.stored.marks, ...since];
-		await tx.delete(healthItems).where(inArray(healthItems.id, e.ids));
-		const stamp = doseStamps(e.stored.doses);
-		for (const s of e.before) {
-			const old = e.stored.items.find((i) => i.id === s.id)!;
-			await tx.insert(healthItems).values(itemValues(s, old.createdAt, old.updatedAt));
-			await insertChildren(tx, s.id, s, stamp);
+	try {
+		return await db.transaction((tx) => restore(tx, e));
+	} catch (error) {
+		putBack(undoId, e);
+		throw error;
+	}
+}
+
+/**
+ * Рядки серій, що лишилися, не видаляються: на їхньому замку можуть чекати інші. Тож і позначки нагадувань
+ * (разом із поставленими після зміни) лишаються на місці; видаленій серії повертаються збережені.
+ */
+async function restore(tx: Tx, e: UndoEntry): Promise<boolean> {
+	const locked = new Set((await lock(tx, e.ids)).map((r) => r.id));
+	const { series: current } = await read(tx, e.ids);
+	if (JSON.stringify(current) !== JSON.stringify(e.after)) return false;
+	const added = e.ids.filter((id) => !e.before.some((s) => s.id === id));
+	if (added.length) await tx.delete(healthItems).where(inArray(healthItems.id, added));
+	const stamp = doseStamps(e.stored.doses);
+	for (const s of e.before) {
+		const old = e.stored.items.find((i) => i.id === s.id)!;
+		const values = itemValues(s, old.createdAt, old.updatedAt);
+		if (locked.has(s.id)) {
+			await tx.update(healthItems).set(values).where(eq(healthItems.id, s.id));
+			await tx.delete(healthOverrides).where(eq(healthOverrides.itemId, s.id));
+			await tx.delete(healthDoses).where(eq(healthDoses.itemId, s.id));
+		} else {
+			await tx.insert(healthItems).values(values);
+			const marks = e.stored.marks.filter((m) => m.itemId === s.id);
+			if (marks.length) await tx.insert(healthRemindersSent).values(marks);
 		}
-		if (marks.length) await tx.insert(healthRemindersSent).values(marks).onConflictDoNothing();
-		return true;
-	});
+		await insertChildren(tx, s.id, s, stamp);
+	}
+	return true;
 }
 
 // ——— Нагадування ———
 
-/** true, якщо позначку поставлено вперше. false і тоді, коли серії вже немає: нагадувати нема про що. */
+/**
+ * true, якщо позначку поставлено вперше. false і тоді, коли серії вже немає, або це нагадування про той самий час
+ * уже позначене під іншим ключем: зміна серії могла перенумерувати години.
+ */
 export async function markHealthReminder(r: Key & { dueAt: string; reminder: string }, now: Date): Promise<boolean> {
 	return db.transaction(async (tx) => {
 		if (!(await lock(tx, [r.seriesId])).length) return false;
-		const rows = await tx
+		const sent = await tx
+			.select({ itemId: healthRemindersSent.itemId })
+			.from(healthRemindersSent)
+			.where(and(eq(healthRemindersSent.itemId, r.seriesId), eq(healthRemindersSent.dueAt, r.dueAt), eq(healthRemindersSent.reminder, r.reminder)))
+			.limit(1);
+		if (sent.length) return false;
+		await tx
 			.insert(healthRemindersSent)
-			.values({ itemId: r.seriesId, keyDate: r.keyDate, keyIdx: r.keyIdx, dueAt: r.dueAt, reminder: r.reminder, sentAt: now })
-			.onConflictDoNothing()
-			.returning({ itemId: healthRemindersSent.itemId });
-		return rows.length > 0;
+			.values({ itemId: r.seriesId, keyDate: r.keyDate, keyIdx: r.keyIdx, dueAt: r.dueAt, reminder: r.reminder, sentAt: now });
+		return true;
 	});
 }

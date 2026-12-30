@@ -6,6 +6,7 @@ import { findOccurrence } from '../../health/recurrence';
 import { at, rec } from '../../health/testkit';
 import type { Key, SeriesInput } from '../../health/types';
 import { db } from '../db';
+import { users } from '../db/schema';
 import {
 	createSeries, getSeries, giveDose, listSeries, markHealthReminder, mutate, removeDose, undo, type GiveResult
 } from './repo';
@@ -186,4 +187,104 @@ test('a reminder is marked once per due time, never for a missing series', async
 	const r = { ...key(id), dueAt: '2026-12-26T09:00', reminder: '0' };
 	expect([await markHealthReminder(r, NOW), await markHealthReminder(r, NOW), await markHealthReminder({ ...r, dueAt: '2026-12-28T10:00' }, NOW)]).toEqual([true, false, true]);
 	expect(await markHealthReminder({ ...r, seriesId: 9999 }, NOW)).toBe(false);
+});
+
+// ——— Черги за рядком серії ———
+
+/** Скільки запитів зараз чекає на замок. */
+async function waiting(): Promise<number> {
+	const [row] = await db.execute<{ n: number }>(sql`select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()`);
+	return row.n;
+}
+
+/**
+ * Окрема транзакція тримає рядок серії, поки виклики по черзі стають за нею; then виконується в ній
+ * перед відпусканням. З’єднань у пулі 5: замок, перевірка черги й не більше трьох викликів.
+ */
+async function behindLock(id: number, calls: (() => Promise<unknown>)[], then = sql`select 1`): Promise<unknown[]> {
+	const results: Promise<unknown>[] = [];
+	await db.transaction(async (tx) => {
+		await tx.execute(sql`select id from health_items where id = ${id} for update`);
+		for (const call of calls) {
+			results.push(call());
+			await expect.poll(waiting).toBe(results.length);
+		}
+		await tx.execute(then);
+	});
+	return Promise.all(results);
+}
+
+const statuses = (r: unknown[]) => (r as GiveResult[]).map((x) => x.status);
+const setNote = (id: number) => mutate(id, NOW, (s) => ({ update: { ...s, note: 'інша' }, insert: [], remove: false }));
+
+test('two doses queued behind an undo still give one record', async () => {
+	const { id } = await createSeries(tick, NOW);
+	const changed = await setNote(id);
+	const [undone, ...given] = await behindLock(id, [() => undo(undoIdOf(changed), NOW), () => give(key(id), yuriy), () => give(key(id), olena)]);
+	expect(undone).toBe(true);
+	expect(statuses(given).sort()).toEqual(['already', 'given']);
+	expect((await getSeries(id))!.doses).toHaveLength(1);
+});
+test('a reminder queued behind an undo is still marked', async () => {
+	const { id } = await createSeries(tick, NOW);
+	const changed = await setNote(id);
+	const mark = () => markHealthReminder({ ...key(id), dueAt: '2026-12-26T09:00', reminder: '0' }, NOW);
+	expect(await behindLock(id, [() => undo(undoIdOf(changed), NOW), mark])).toEqual([true, true]);
+});
+test('a caller whose row vanished while it waited does not go on unlocked', async () => {
+	const { id } = await createSeries(tick, NOW);
+	// Рядок видалено й вставлено з тим самим id: той, хто чекав, не заблокував нічого.
+	const replace = sql`with gone as (delete from health_items where id = ${id} returning *) select set_config('test.row', to_jsonb(gone)::text, true) from gone`;
+	const results: Promise<GiveResult>[] = [];
+	await db.transaction(async (tx) => {
+		await tx.execute(sql`select id from health_items where id = ${id} for update`);
+		results.push(give(key(id), yuriy));
+		await expect.poll(waiting).toBe(1);
+		await tx.execute(replace);
+		await tx.execute(sql`insert into health_items select * from jsonb_populate_record(null::health_items, current_setting('test.row')::jsonb)`);
+	});
+	expect(await getSeries(id)).not.toBeNull();
+	expect(statuses(await Promise.all(results))).toEqual(['gone']);
+	expect((await getSeries(id))!.doses).toEqual([]);
+});
+test.each([['2026-12-26', 'given'], ['2027-01-26', 'gone']])('a dose for %s queued behind a split is %s', async (keyDate, status) => {
+	const { id } = await createSeries(tick, NOW);
+	const split = () => mutate(id, NOW, (s) => editSeries(s, findOccurrence(s, key(id, '2027-01-26'))!, { ...tick, start: '2027-01-30' }, 'next', at('2026-12-30T09:00')));
+	const [, given] = await behindLock(id, [split, () => give(key(id, keyDate), yuriy)]);
+	expect(statuses([given])).toEqual([status]);
+	expect((await listSeries()).map((s) => s.doses.length)).toEqual(status === 'given' ? [1, 0] : [0, 0]);
+});
+test('a dose queued behind a delete is gone', async () => {
+	const { id } = await createSeries(tick, NOW);
+	const [, given] = await behindLock(id, [() => mutate(id, NOW, removeAll), () => give(key(id), yuriy)]);
+	expect(statuses([given])).toEqual(['gone']);
+	expect(await listSeries()).toEqual([]);
+});
+test('an undo that failed can be retried within the same minute', async () => {
+	const { id } = await createSeries(tick, NOW);
+	await give(key(id), olena);
+	const removed = await removeDose(key(id), NOW);
+	await db.execute(sql`delete from users where id = ${olena}`);
+	await expect(undo(undoIdOf(removed), NOW)).rejects.toThrow();
+	expect((await getSeries(id))!.doses).toEqual([]);
+	await db.insert(users).values({ id: olena, email: 'olena@example.com', googleSub: 'sub-olena', displayName: 'Олена' });
+	expect(await undo(undoIdOf(removed), later(59_000))).toBe(true);
+	expect((await getSeries(id))!.doses).toHaveLength(1);
+});
+test('a failed undo keeps its original time', async () => {
+	const { id } = await createSeries(tick, NOW);
+	await give(key(id), olena);
+	const removed = await removeDose(key(id), NOW);
+	await db.execute(sql`delete from users where id = ${olena}`);
+	await expect(undo(undoIdOf(removed), later(59_000))).rejects.toThrow();
+	expect(take(undoIdOf(removed), later(61_000))).toBeNull();
+});
+test('a reminder sent under another key is not sent again', async () => {
+	const { id } = await createSeries({ ...tick, times: ['20:00'] }, NOW);
+	const r = { ...key(id), dueAt: '2026-12-26T20:00', reminder: '0' };
+	expect(await markHealthReminder(r, NOW)).toBe(true);
+	expect(await markHealthReminder({ ...r, keyIdx: 1 }, NOW)).toBe(false);
+	expect(await markHealthReminder({ ...r, keyIdx: 1, reminder: '60' }, NOW)).toBe(true);
+	const other = await createSeries(tick, NOW);
+	expect(await markHealthReminder({ ...r, seriesId: other.id }, NOW)).toBe(true);
 });

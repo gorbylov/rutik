@@ -26,9 +26,18 @@ const entries = new Map<string, UndoEntry>();
 /** Випадковий id запису; понад 50 записів найстаріший забувається. */
 export function remember(e: Omit<UndoEntry, 'at'>, now: Date): string {
 	const id = randomUUID();
-	entries.set(id, { ...e, at: now.getTime() });
-	if (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value!);
+	keep(id, { ...e, at: now.getTime() });
 	return id;
+}
+
+function keep(id: string, e: UndoEntry): void {
+	entries.set(id, e);
+	if (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value!);
+}
+
+/** Повертає виданий запис зі старим часом: скасування не вдалося, можна спробувати ще. */
+export function putBack(undoId: string, e: UndoEntry): void {
+	keep(undoId, e);
 }
 
 /** Видається один раз і лише протягом 60 секунд. */

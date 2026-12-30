@@ -1,5 +1,8 @@
 import { expect, test } from 'vitest';
+import { editSeries, movedRec, openedForm, type Scope } from './edit';
 import { parseSeries } from './input';
+import { findOccurrence, occurrences } from './recurrence';
+import { at, rec, series } from './testkit';
 import type { SeriesInput } from './types';
 
 const good = { kind: 'pill', title: ' Від кліщів ', note: '', start: '2026-12-30', times: ['20:00', '08:00'], rec: { freq: 'week', n: 1, weekdays: [4, 2, 2], mode: 'date', end: { type: 'never' } }, notify: [1440, 0, 0] };
@@ -60,7 +63,25 @@ test('a weekly series starts on the first day of its rule', () => {
 	expect(start({ start: '2026-12-30' })).toBe('2026-12-30');
 	expect(start({ rec: { ...form.rec, freq: 'day' } })).toBe('2026-12-26');
 	expect(start({ note: 'інше' }, form)).toBe('2026-12-26');
-	expect(start({ start: '2026-12-27' }, form)).toBe('2027-01-06');
+	expect(start({ start: '2026-12-27' }, form)).toBe('2026-12-27');
 	// Дату не міняли: прострочена подія не має переїхати на день нового правила.
 	expect(start({}, { ...form, rec: { ...form.rec, freq: 'month', weekdays: [] } })).toBe('2026-12-26');
+});
+test.each<Scope>(['this', 'next', 'all'])('a moved weekly event moved again keeps the chosen date (%s)', (scope) => {
+	// Середу 6 січня вже перенесли на четвер 7-го, тепер переносять на п’ятницю 8-го.
+	const s = series({
+		start: '2026-12-30', rec: rec({ freq: 'week', weekdays: [2] }),
+		overrides: [{ keyDate: '2027-01-06', keyIdx: 0, cancelled: false, date: '2027-01-07', time: null, title: '', booked: false }]
+	});
+	const o = findOccurrence(s, { seriesId: s.id, keyDate: '2027-01-06', keyIdx: 0 })!;
+	const opened = openedForm(s, o);
+	const start = '2027-01-08';
+	const parsed = parseSeries(JSON.stringify({ ...opened, start, rec: movedRec(opened.rec, opened.start, start) }), opened);
+	if (!parsed.ok) throw new Error(parsed.message);
+	const c = editSeries(s, o, parsed.value, scope, at('2026-12-29T09:00'));
+	const list = [...(c.update ? [c.update] : []), ...c.insert.map((x, i) => ({ ...x, id: 10 + i }))];
+	const days = occurrences(list, '2026-12-29', '2027-01-20').map((x) => x.date);
+	if (scope === 'this') expect(days).toEqual(['2026-12-30', '2027-01-08', '2027-01-13', '2027-01-20']);
+	expect(days).toContain(start);
+	expect(days).toEqual([...new Set(days)]);
 });

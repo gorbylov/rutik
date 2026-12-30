@@ -91,8 +91,8 @@ function parse(raw: unknown, opened?: SeriesInput): SeriesInput {
 		kind,
 		title,
 		note,
-		// Тижнева серія починається з першого дня за правилом. Дату відкритої події, якої не міняли, не чіпаємо.
-		start: rec?.freq === 'week' && opened?.start !== start ? firstDay(start, rec) : start,
+		// Нова тижнева серія починається з першого дня за правилом. У відкритої події start — дата самої події: її не чіпаємо.
+		start: rec?.freq === 'week' && !opened ? firstDay(start, rec) : start,
 		times: [...(times as string[])].sort(),
 		rec,
 		notify: unique(notify as number[]).sort((a, b) => a - b)

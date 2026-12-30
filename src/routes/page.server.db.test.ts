@@ -6,13 +6,19 @@ import { db } from '../lib/server/db';
 import { walks } from '../lib/server/db/schema';
 import { sendSlack } from '../lib/server/slack';
 import { createAccident } from '../lib/server/accidents/repo';
+import { createSeries, listSeries } from '../lib/server/health/repo';
 import { setScheduleCell } from '../lib/server/schedule/repo';
 import { createWalk, updateWalk } from '../lib/server/walks/repo';
 import type { AccidentView, CellView } from '../lib/server/walks/view';
+import { localNow } from '../lib/health/dates';
 import { k } from '../lib/walks/testkit';
 import { actions, load } from './+page.server';
 
 vi.mock('../lib/server/slack', () => ({ sendSlack: vi.fn() }));
+vi.mock('../lib/server/health/repo', async (original) => {
+	const repo = await original<typeof import('../lib/server/health/repo')>();
+	return { ...repo, listSeries: vi.fn(repo.listSeries) };
+});
 
 type Home = Exclude<Awaited<ReturnType<typeof load>>, void>;
 
@@ -205,4 +211,30 @@ test('editAccident and deleteAccident actions do not notify Slack', async () => 
 test('load gives the usual pee count for the current time of day', async () => {
 	const data = (await load(event(user))) as Home;
 	expect([5, 2, 3]).toContain(data.defaultPee);
+});
+
+test('home carries the health chip and its event', async () => {
+	expect(((await load(event(user))) as Home).health).toMatchObject({ chip: null, event: null });
+	// Учора за Києвом — прострочена подія, хоч яка зараз година.
+	const day = localNow(new Date(Date.now() - 86_400_000), 'Europe/Kyiv').date;
+	await createSeries({ kind: 'pill', title: 'Від кліщів', note: '', start: day, times: [], rec: null, notify: [] }, new Date());
+	const d = (await load(event(user))) as Home;
+	expect(d.health).toMatchObject({
+		today: localNow(new Date(), 'Europe/Kyiv').date,
+		chip: { tone: 'late', text: '💊 Від кліщів: прострочено', key: { seriesId: 1, keyDate: day, keyIdx: 0 } },
+		event: { key: { seriesId: 1, keyDate: day, keyIdx: 0 }, status: 'late' }
+	});
+});
+
+test('home keeps working when the health part fails', async () => {
+	const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+	vi.mocked(listSeries).mockRejectedValueOnce(new Error('boom'));
+	const d = (await load(event(user))) as Home;
+	expect(d).toMatchObject({ walkCount: 0, health: { chip: null, event: null } });
+	expect(log).toHaveBeenCalledTimes(1);
+	log.mockRestore();
+});
+
+test('home has both walk and health actions', () => {
+	expect(Object.keys(actions)).toEqual(expect.arrayContaining(['walk', 'edit', 'delete', 'healthGive', 'healthUndo']));
 });

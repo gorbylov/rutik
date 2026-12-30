@@ -1,6 +1,11 @@
 import { fail } from '@sveltejs/kit';
+import { localNow } from '#lib/health/dates.ts';
+import { findOccurrence } from '#lib/health/recurrence.ts';
+import { homeChip } from '#lib/health/status.ts';
 import { config } from '#lib/server/config.ts';
 import { sendSlack } from '#lib/server/slack.ts';
+import { healthActions, toEventView } from '#lib/server/health/actions.ts';
+import { listSeries } from '#lib/server/health/repo.ts';
 import { deleteAccidentAction, editAccidentAction } from '#lib/server/accidents/actions.ts';
 import { accidentsBetween, createAccident, validateAccident } from '#lib/server/accidents/repo.ts';
 import { deleteWalkAction, editWalkAction } from '#lib/server/walks/actions.ts';
@@ -17,17 +22,35 @@ import { DEFAULT_PEE_BY_SLOT } from '#lib/walks/types.ts';
 import type { Slot } from '#lib/walks/types.ts';
 import type { Actions, PageServerLoad } from './$types';
 
+/** Позначка «Здоров'я» та її подія. Збій тут не має ламати головну. */
+async function homeHealth(at: Date) {
+	// День календарний, не «собачий».
+	const now = localNow(at, config.settings.tz);
+	try {
+		const list = await listSeries();
+		const chip = homeChip(list, now);
+		const key = chip?.key;
+		const series = key && list.find((x) => x.id === key.seriesId);
+		const o = series && findOccurrence(series, key);
+		return { chip, event: series && o ? toEventView(series, o, now) : null, today: now.date };
+	} catch (e) {
+		console.error('Здоров’я: не вдалося завантажити позначку', e);
+		return { chip: null, event: null, today: now.date };
+	}
+}
+
 export const load: PageServerLoad = async ({ locals }) => {
 	const s = config.settings;
 	const now = new Date();
 	const today = dogDate(now, s);
 	const meId = locals.user!.id;
-	const [recent, peeAt, accidents, people, cells] = await Promise.all([
+	const [recent, peeAt, accidents, people, cells, health] = await Promise.all([
 		recentWalks(now, s),
 		lastPeeAt(),
 		accidentsBetween(dogDayStart(today, s), dogDayStart(addDays(today, 1), s)),
 		schedulePeople(),
-		scheduleCells()
+		scheduleCells(),
+		homeHealth(now)
 	]);
 	const next = nextWalk(recent, now, s);
 	const turn = turnOf(cells, people, meId, next, today);
@@ -45,11 +68,13 @@ export const load: PageServerLoad = async ({ locals }) => {
 		turn: turn && { ...turn, time: fmtTime(next.at, s.tz) },
 		// Форма запису відкривається зі звичним числом пісів для поточного часу доби.
 		defaultPee: DEFAULT_PEE_BY_SLOT[slotOf(now, s)],
-		maxLocalInput: toLocalInput(now, s.tz)
+		maxLocalInput: toLocalInput(now, s.tz),
+		health
 	};
 };
 
 export const actions: Actions = {
+	...healthActions,
 	/** «Рутік вигуляна»: запис із поточним часом. Slack не затримує відповідь. */
 	walk: async ({ request, locals }) => {
 		const user = locals.user!;

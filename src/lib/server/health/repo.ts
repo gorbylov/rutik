@@ -216,6 +216,8 @@ export async function undo(undoId: string, now: Date): Promise<boolean> {
 async function restore(tx: Tx, e: UndoEntry): Promise<boolean> {
 	const locked = new Set((await lock(tx, e.ids)).map((r) => r.id));
 	const { series: current } = await read(tx, e.ids);
+	// Серію, якої не заблоковано, чіпати не можна, навіть якщо читання вже її бачить.
+	if (e.after.some((s) => !locked.has(s.id))) return false;
 	if (JSON.stringify(current) !== JSON.stringify(e.after)) return false;
 	const added = e.ids.filter((id) => !e.before.some((s) => s.id === id));
 	if (added.length) await tx.delete(healthItems).where(inArray(healthItems.id, added));

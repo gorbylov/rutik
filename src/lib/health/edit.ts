@@ -5,21 +5,27 @@
 // 2) rebuild — та сама серія на нових днях: записи, винятки, межа activeFrom;
 // 3) settle (rekey.ts) — зайвої дози зміна не просить, прострочена подія не зникає.
 // «Ця й наступні» — поділ, який нічого не змінює, і rebuild другої половини.
+// Половини чекають як одна серія (status.ts), тож наприкінці quiet стежить, щоб зміна не розбудила сусідню.
 import { weekdayOf } from '../walks/schedule';
 import { addDays } from '../walks/time';
+import { chainOf } from './chain';
 import { addMonths, clockOf, daysBetween } from './dates';
-import { countUpTo, dayOfMonth, monthLength, monthModes, occurrences, seriesDates, stepDay } from './recurrence';
-import { cancel, daysFrom, earliest, find, hourMap, latest, movedAhead, placeDoses, portions, sameSlot, settle, settleKeeping, type Slot, WINDOWS, withOverride } from './rekey';
-import { isDue, nextAfter, pendingOf } from './status';
+import { countUpTo, dayOfMonth, daysFrom, monthLength, monthModes, occurrences, seriesDates, stepDay, WINDOWS } from './recurrence';
+import { cancel, earliest, find, hourMap, hush, latest, movedAhead, placeDoses, portions, sameSlot, settle, settleKeeping, type Slot, withOverride } from './rekey';
+import { isDue, momentOf, nextAfter, pendingOf, takeoverDay, waitingOf } from './status';
 import type { End, LocalNow, Occurrence, Override, Rec, Series, SeriesInput } from './types';
 
 export type Scope = 'this' | 'next' | 'all';
-/** Нові версії тієї самої серії, нові серії без id і чи видалити наявну. */
-export type Change = { update: Series | null; insert: Omit<Series, 'id'>[]; remove: boolean };
+/**
+ * Нова версія тієї самої серії, нові серії без id і чи видалити наявну. Перша з insert продовжує update:
+ * її id база запише в continuedBy. also — серії тієї самої низки, у яких зміна погасила подію.
+ */
+export type Change = { update: Series | null; insert: Omit<Series, 'id'>[]; remove: boolean; also?: Series[] };
 
 const keep = (update: Series): Change => ({ update, insert: [], remove: false });
 const pad = (n: number) => String(n).padStart(2, '0');
-const endless = (rec: Rec | null): Rec | null => rec && { ...rec, end: { type: 'never' } };
+/** Те саме правило без закінчення. */
+export const endless = (rec: Rec | null): Rec | null => rec && { ...rec, end: { type: 'never' } };
 const sorted = (times: string[]) => [...new Set(times)].sort();
 
 /** Порівнює лише те, що діє: weekdays для week, mode для month, end завжди. */
@@ -56,7 +62,7 @@ export function ruleKept(s: Series, o: Occurrence, f: SeriesInput): boolean {
 // ——— Намір ———
 
 /** Години серії без години самої події. */
-const otherTimes = (s: Series, o: Occurrence) => (o.orphan ? s.times : s.times.filter((_, i) => i !== o.keyIdx));
+export const otherTimes = (s: Series, o: Occurrence) => (o.orphan ? s.times : s.times.filter((_, i) => i !== o.keyIdx));
 
 /** Те, з чим відкривається форма: поля серії, але дата й година — самої події. */
 export function openedForm(s: Series, o: Occurrence): SeriesInput {
@@ -347,24 +353,27 @@ function closedDays(s: Series, was: Occurrence | null, o: Occurrence, plan: Plan
 		.filter((x) => x.keyDate !== x.from);
 }
 
-/** Момент події 'YYYY-MM-DDTHH:MM'; без години — початок дня. */
-const momentOf = (o: Occurrence) => `${o.date}T${o.time ?? '00:00'}`;
-
 /**
  * Продовжена серія не заходить у дні наступної: там дозу просить уже та. Лишаються дані порції й події keep
- * (відкрита та та, що чекає).
+ * (відкрита та та, що чекає): вони отримують виняток, за яким видно, що день поставила людина.
  */
 function endAtHandover(s: Series, keep: Slot[]): Series {
-	const day = s.continuedAt?.slice(0, 10);
-	if (!day || !s.rec || !daysFrom(s, day).length) return s;
+	const takeover = s.links?.after.length ? takeoverDay(s.links.after) : null;
+	const moment = s.links?.after.length ? takeover && `${takeover}T00:00` : s.continuedAt;
+	const day = moment?.slice(0, 10);
+	if (!moment || !day || !s.rec || !daysFrom(s, day).length) return s;
 	const days = seriesDates(s, latest(day, ...[...keep, ...s.doses].map((x) => x.keyDate)));
-	const stays = (o: Occurrence) => !!o.dose || momentOf(o) < s.continuedAt! || keep.some((x) => sameSlot(x, o));
+	const stays = (o: Occurrence) => !!o.dose || momentOf(o) < moment || keep.some((x) => sameSlot(x, o));
 	const portion = Array.from({ length: portions(s.times) }, (_, i) => i);
 	const inside = days.filter((d) => d >= day).flatMap((keyDate) => portion.flatMap((keyIdx) => find(s, { keyDate, keyIdx }) ?? []));
 	const last = latest(addDays(day, -1), ...inside.filter(stays).map((o) => o.keyDate));
 	let out = s;
 	if (daysFrom(s, addDays(last, 1)).length) out = { ...s, rec: { ...s.rec, end: { type: 'until', date: last } } };
-	for (const o of inside) if (o.keyDate <= last && !stays(o)) out = cancel(out, o);
+	for (const o of inside) {
+		if (o.keyDate > last || o.dose) continue;
+		if (!stays(o)) out = cancel(out, o);
+		else if (!s.overrides.some((x) => sameSlot(x, o))) out = withOverride(out, o, { cancelled: false, date: o.date, time: o.time, title: '', booked: false });
+	}
 	return out;
 }
 
@@ -391,12 +400,28 @@ function onePortion(s: Series, was: Occurrence, waited: Slot, own: Slot | null, 
 	return later.length ? [kept, ...later].filter((x) => !x.booked && !sameSlot(x, stays)).reduce((out, x) => cancel(out, x), s) : s;
 }
 
-/** Дні, які поділ із перенесенням назад віддав новій серії, хоч їхні записи лишилися в старій. */
+/** Дні, які перенесення назад віддало серії, хоч їхні записи й подія, що чекала, лишилися в попередній. */
 type Gap = { given: Slot[]; waiting: Slot | null };
 
+/** Дні раніших серій низки, починаючи з from; номери годин — як у s. */
+function gapBefore(s: Series, from: string, now: LocalNow): Gap {
+	const { before = [] } = s.links ?? {};
+	const inGap = (x: Slot) => x.keyDate >= from;
+	const slotIn = (y: Series, x: Slot): Slot => {
+		const same = s.times.indexOf(y.times[x.keyIdx]);
+		return { keyDate: x.keyDate, keyIdx: same < 0 ? x.keyIdx : same };
+	};
+	const w = waitingOf(chainOf(s), now);
+	return {
+		given: before.flatMap((y) => y.doses.filter(inGap).map((d) => slotIn(y, d))),
+		waiting: w && before.includes(w.series) && inGap(w.o) ? slotIn(w.series, w.o) : null
+	};
+}
+
 /** Та сама серія після правки; was — її подія, що чекала до зміни. */
-function rebuild(s: Series, o: Occurrence, f: SeriesInput, was: Occurrence | null, now: LocalNow, gap: Gap = { given: [], waiting: null }): Series {
+function rebuild(s: Series, o: Occurrence, f: SeriesInput, was: Occurrence | null, now: LocalNow, known?: Gap): Series {
 	const plan = planOf(s, o, f, was, now);
+	const gap = known ?? (plan.days === 'same' ? { given: [], waiting: null } : gapBefore(s, plan.floor ?? plan.start, now));
 	const { kind, title, note, notify } = f;
 	let next: Series = { ...s, kind, title, note, notify, start: plan.start, rec: plan.rec, times: plan.times, activeFrom: null, overrides: [], doses: [] };
 
@@ -444,35 +469,36 @@ function rebuild(s: Series, o: Occurrence, f: SeriesInput, was: Occurrence | nul
 
 const daysBefore = (s: Series, cut: string) => seriesDates(s, addDays(cut, -1));
 
-/** Серія, що закінчується напередодні cut, із записами до дня from; null, якщо показувати в ній нема чого. continuedAt — коли її продовжить інша. */
-function endBefore(s: Series, cut: string, from: string | null, now: LocalNow, continuedAt = s.continuedAt): Series | null {
+/** Серія, що закінчується напередодні cut, із записами до дня from; null, якщо показувати в ній нема чого. was — подія, що чекала до зміни. */
+function endBefore(s: Series, cut: string, from: string | null, was: Occurrence | null, now: LocalNow): Series | null {
 	const days = daysBefore(s, cut);
 	const doses = from ? s.doses.filter((d) => d.keyDate < from) : s.doses;
 	if (!doses.length && !days.some((d) => !s.activeFrom || d >= s.activeFrom)) return null;
 	const rec = s.rec!;
 	// Серію, що вже скінчилася раніше, не подовжуємо.
 	const ended = (rec.end.type === 'count' && days.length >= rec.end.count) || (rec.end.type === 'until' && rec.end.date < cut);
-	const was = pendingOf(s, now);
 	const old: Series = {
 		...s,
 		rec: ended ? rec : { ...rec, end: { type: 'until', date: addDays(cut, -1) } },
 		overrides: s.overrides.filter((x) => x.keyDate < cut),
-		doses,
-		continuedAt
+		doses
 	};
 	return settle(old, was ? [was] : [], now);
 }
 
-/** Момент, коли нова серія next перебирає графік: її перша подія. */
-function handoverTo(next: Series, stillWaits: boolean, now: LocalNow): string | null {
+/** Момент, коли нова серія next перебирає графік: її перша подія, але не раніше за день поділу cut. */
+function handoverTo(next: Series, cut: string, stillWaits: boolean, now: LocalNow): string | null {
 	// Подію, що чекає в старій серії, не закривають раніші за неї події нової: лише наступна.
 	const takes = (o: Occurrence) => !o.orphan && !(stillWaits && isDue(o, now));
 	for (const window of WINDOWS) {
 		const first = occurrences([next], '2000-01-01', addDays(now.date, window)).find(takes);
-		if (first) return momentOf(first);
+		if (first) return latest(momentOf(first), `${cut}T00:00`);
 	}
 	return null;
 }
+
+/** Нова половина ще не має id; справжні починаються з 1. */
+const TAIL_ID = 0;
 
 /** cut — день, перед яким закінчується стара серія. */
 function editNext(s: Series, o: Occurrence, f: SeriesInput, cut: string, createdAt: string, now: LocalNow): Change {
@@ -488,8 +514,10 @@ function editNext(s: Series, o: Occurrence, f: SeriesInput, cut: string, created
 	const sameRuleDays = !dateChanged || (!stepChanged && !o.orphan);
 	const sameStart = sameRuleDays && numbered(rule) && dayOfMonth(s.start) !== dayOfMonth(first);
 	const hidden = latest(first, s.activeFrom ?? first);
+	const { before: earlier = [], after: later = [] } = s.links ?? {};
 	const tail: Series = {
 		...s,
+		id: TAIL_ID,
 		start: sameStart ? s.start : first,
 		rec: sameStart ? rule : longer(rule, -before),
 		activeFrom: sameStart || hidden > first ? hidden : null,
@@ -501,13 +529,53 @@ function editNext(s: Series, o: Occurrence, f: SeriesInput, cut: string, created
 	if (rec && !stepChanged) rec = endChanged ? longer(rec, sameStart ? before : 0) : { ...rec, end: tail.rec!.end };
 
 	const inGap = (x: Slot) => x.keyDate >= cut && x.keyDate < o.keyDate;
-	const gap = { given: s.doses.filter(inGap), waiting: was && inGap(was) ? was : null };
+	const farther = gapBefore(s, cut, now);
+	const gap = { given: [...farther.given, ...s.doses.filter(inGap)], waiting: was && inGap(was) ? was : farther.waiting };
 	const tailNext = rebuild(tail, o, { ...f, rec }, was && was.keyDate >= o.keyDate ? was : null, now, gap);
 	// Від першої події нової серії стара вже не просить: два прохання про одну таблетку — подвійна доза.
 	const stillWaits = !!was && was.keyDate < cut && !pendingOf(tailNext, now);
-	const update = endBefore(s, cut, o.keyDate, now, handoverTo(tailNext, stillWaits, now) ?? s.continuedAt);
+	const continuedAt = handoverTo(tailNext, cut, stillWaits, now) ?? s.continuedAt;
+	const update = endBefore({ ...s, continuedAt, links: { before: earlier, after: [tailNext, ...later] } }, cut, o.keyDate, was, now);
+	// У старій половині показувати нічого: серія лишається тією самою, з тими самими посиланнями.
+	if (!update) return keep({ ...tailNext, id: s.id, createdAt });
 	const { id: _, ...next } = tailNext;
-	return { update, insert: [{ ...next, createdAt }], remove: !update };
+	return { update, insert: [{ ...next, createdAt }], remove: false };
+}
+
+// ——— Низка ———
+
+/**
+ * Останній крок кожної дії: зміна однієї серії не будить подій решти низки. Чекати далі може лише та, що чекала
+ * до неї, або подія самої зміненої серії, яку вже перевірив settle.
+ */
+function quiet(s: Series, change: Change, now: LocalNow): Change {
+	const bare = <T extends Partial<Series>>({ links: _, ...x }: T) => x as T;
+	const result: Change = { update: change.update && bare(change.update), insert: change.insert.map(bare), remove: change.remove };
+	if (!s.links) return result;
+	const { before, after } = s.links;
+	const was = waitingOf(chainOf(s), now);
+	const own: Series[] = [...(change.update ? [change.update] : []), ...change.insert.map((x) => ({ ...x, id: TAIL_ID }))];
+	// Без видаленої серії низка розпадається на дві.
+	const chains = own.length ? [[...before, ...own, ...after]] : [before, after];
+	const also: Series[] = [];
+	for (const chain of chains) {
+		const first = waitingOf(chain, now);
+		if (first && own.includes(first.series)) continue;
+		for (let w = first; w && !(was && w.series.id === was.series.id && sameSlot(w.o, was.o)); w = waitingOf(chain, now)) {
+			chain[chain.indexOf(w.series)] = hush(w.series, w.o, [], now);
+		}
+		also.push(...chain.filter((x) => !before.includes(x) && !after.includes(x) && !own.includes(x)));
+	}
+	const mine = (x: Series) => x.id === s.id || x.id === TAIL_ID;
+	for (const x of also.filter(mine).map(bare)) {
+		if (x.id === s.id) result.update = x;
+		else {
+			const { id: _, ...tail } = x;
+			result.insert = [tail];
+		}
+	}
+	const others = also.filter((x) => !mine(x)).map(bare);
+	return others.length ? { ...result, also: others } : result;
 }
 
 // ——— Дії ———
@@ -537,7 +605,9 @@ function editOne(s: Series, o: Occurrence, change: { date: string; time: string 
 }
 
 /** f.start — нова дата саме відкритої події o, а не початок серії. */
-export function editSeries(s: Series, o: Occurrence, f: SeriesInput, scope: Scope, now: LocalNow): Change {
+export const editSeries = (s: Series, o: Occurrence, f: SeriesInput, scope: Scope, now: LocalNow): Change => quiet(s, edited(s, o, f, scope, now), now);
+
+function edited(s: Series, o: Occurrence, f: SeriesInput, scope: Scope, now: LocalNow): Change {
 	if (!s.rec || scope === 'all') return keep(rebuild(s, o, f, pendingOf(s, now), now));
 	if (scope === 'this') {
 		if (!thisAllowed(s, o, f)) throw new Error('Цю зміну не можна зберегти лише для однієї події.');
@@ -550,20 +620,22 @@ export function editSeries(s: Series, o: Occurrence, f: SeriesInput, scope: Scop
 }
 
 /** Записи знищує лише видалення всієї серії. */
-export function deleteFrom(s: Series, o: Occurrence, scope: Scope, now: LocalNow): Change {
+export const deleteFrom = (s: Series, o: Occurrence, scope: Scope, now: LocalNow): Change => quiet(s, deleted(s, o, scope, now), now);
+
+function deleted(s: Series, o: Occurrence, scope: Scope, now: LocalNow): Change {
 	const removed: Change = { update: null, insert: [], remove: true };
 	if (!s.rec || scope === 'all') return removed;
 	if (scope === 'this') {
 		const was = pendingOf(s, now);
 		return keep(settle(cancel(s, o), was && !sameSlot(was, o) ? [was] : [], now));
 	}
-	const update = endBefore(s, o.keyDate, null, now);
+	const update = endBefore(s, o.keyDate, null, pendingOf(s, now), now);
 	return update ? keep(update) : removed;
 }
 
 export function bookVisit(s: Series, o: Occurrence, date: string, time: string | null, now: LocalNow): Change {
 	// Порожня назва у винятку — «як у серії», щоб перейменування дійшло й до візиту.
-	return editOne(s, o, { date, time, title: o.title === s.title ? '' : o.title, booked: true }, now);
+	return quiet(s, editOne(s, o, { date, time, title: o.title === s.title ? '' : o.title, booked: true }, now), now);
 }
 
 /** Наступна подія й нова дата для неї, якщо цю дали не в той день. */
@@ -572,10 +644,11 @@ function shiftPlan(s: Series, o: Occurrence, givenDate: string) {
 	if (!rec || s.times.length || givenDate === o.date) return null;
 	const counted = (rec.freq === 'day' && rec.n > 1) || (rec.freq === 'month' && rec.mode === 'date') || rec.freq === 'year';
 	if (!counted) return null;
-	const next = nextAfter(s, o);
+	// Подію наступної серії низки звідси не зсунути.
+	const next = nextAfter({ ...s, links: undefined }, o);
 	if (!next || next.keyDate <= o.keyDate) return null;
 	// Після o вже дали ще одну: відлік від давнішої поставив би наступну впритул до неї.
-	if (s.doses.some((d) => d.keyDate > o.keyDate)) return null;
+	if ([s, ...(s.links?.after ?? [])].some((x) => x.doses.some((d) => d.keyDate > o.keyDate))) return null;
 	const shifted = rec.freq === 'day' ? addDays(givenDate, rec.n) : addMonths(givenDate, rec.n * (rec.freq === 'year' ? 12 : 1));
 	if (shifted === next.date || (rec.end.type === 'until' && shifted > rec.end.date)) return null;
 	return { next, shifted };
@@ -594,5 +667,5 @@ export function shiftNext(s: Series, o: Occurrence, givenDate: string, now: Loca
 	// Відлік іде від дня, коли дали, тож власний виняток наступної події вже не діє.
 	const plain = { ...s, overrides: s.overrides.filter((x) => !sameSlot(x, plan.next)) };
 	const next = find(plain, plan.next)!;
-	return editNext(plain, next, { ...openedForm(plain, next), start: plan.shifted }, next.keyDate, s.createdAt, now);
+	return quiet(s, editNext(plain, next, { ...openedForm(plain, next), start: plan.shifted }, next.keyDate, s.createdAt, now), now);
 }

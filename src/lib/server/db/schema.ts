@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, serial, smallint, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, serial, smallint, text, timestamp, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { Rec } from '../../health/types';
 import type { Exit } from '../../training/types';
 
@@ -165,6 +165,8 @@ export const healthItems = pgTable(
 		activeFrom: date('active_from', { mode: 'string' }),
 		/** Місцевий 'YYYY-MM-DDTHH:MM'. */
 		continuedAt: text('continued_at'),
+		/** Серія, що продовжує цю. Видалена посилання прибирає, а закритою стару лишає continued_at. */
+		continuedBy: integer('continued_by').references((): AnyPgColumn => healthItems.id, { onDelete: 'set null' }),
 		createdAt: ts('created_at').notNull(),
 		updatedAt: ts('updated_at').notNull()
 	},

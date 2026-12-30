@@ -4,8 +4,7 @@ import { weekdayOf } from '../walks/schedule';
 import { addDays } from '../walks/time';
 import { movedRec, sameRule } from './edit';
 import { NOTIFY } from './input';
-import { monthModes, ruleText } from './recurrence';
-import { daysFrom } from './rekey';
+import { daysFrom, monthModes, ruleText } from './recurrence';
 import type { Kind, MonthMode, Rec, SeriesInput } from './types';
 
 export type Preset = 'none' | 'day' | 'week' | 'month-date' | 'month-nth' | 'month-last' | 'year' | 'custom';

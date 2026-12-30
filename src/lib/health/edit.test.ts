@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { bookVisit, type Change, deleteFrom, editSeries, movedRec, openedForm, ruleKept, sameRule, shiftNext, shiftOffer, thisAllowed } from './edit';
 import { findOccurrence, occurrences, seriesDates } from './recurrence';
 import { pendingOf } from './status';
-import { at, dose, rec, series } from './testkit';
+import { at, changed, dose, rec, series } from './testkit';
 import type { Override, Series, SeriesInput } from './types';
 
 const now = at('2026-12-30T09:00');
@@ -17,10 +17,11 @@ test('next: the new series gets only the remaining count and the later doses', (
 	expect(dates(c.insert[0], 9)).toEqual(['2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03']);
 	expect([c.update!.doses.length, c.insert[0].doses.length, c.insert[0].times[1]]).toEqual([1, 1, '21:30']);
 });
-test('next from the first day replaces the series', () => {
+test('next from the first day rewrites the same series', () => {
 	const s = course(), c = editSeries(s, occ(s, '2026-12-28'), input(s, { title: 'Інший' }), 'next', now);
-	expect(c).toMatchObject({ update: null, remove: true, insert: [{ title: 'Інший' }] });
-	expect(c.insert[0].doses).toHaveLength(2);
+	// Та сама серія: посилання попередньої половини на неї лишається.
+	expect(c).toMatchObject({ update: { id: 1, title: 'Інший' }, remove: false, insert: [] });
+	expect(c.update!.doses).toHaveLength(2);
 });
 test('this: one override, the rest stay', () => {
 	const s = course(), c = editSeries(s, occ(s, '2026-12-31', 1), input(s, { start: '2027-01-05' }), 'this', now);
@@ -205,7 +206,7 @@ test('a split keeps the event that really was pending', () => {
 test('a split that takes away a dose recorded early does not wake the covered event', () => {
 	const s = weekly({ doses: [dose('2026-12-30', { givenDate: '2026-12-28' })] });
 	expect(pendingOf(s, tuesday)).toBeNull();
-	expect(pendingOf(editSeries(s, occ(s, '2026-12-30'), input(s, { start: '2026-12-30' }), 'next', tuesday).update!, tuesday)).toBeNull();
+	expect(asks(editSeries(s, occ(s, '2026-12-30'), input(s, { start: '2026-12-30' }), 'next', tuesday), tuesday)).toEqual([]);
 	// Видалення лишає запис у старій серії, тож 23-тє й далі покрите.
 	expect(pendingOf(deleteFrom(s, occ(s, '2026-12-30'), 'next', tuesday).update!, tuesday)).toBeNull();
 });
@@ -233,7 +234,7 @@ test.each<[string[], string[], number[], number[]]>([
 	const s = series({ start: day, times: before, rec: rec({ freq: 'day' }), doses: had.map((keyIdx) => dose(day, { keyIdx })) });
 	const f = input(s, { times: after });
 	const u = editSeries(s, occ(s, day), f, 'all', now).update!;
-	const next = editSeries(s, occ(s, day), f, 'next', now).insert[0];
+	const next = editSeries(s, occ(s, day), f, 'next', now).update!;
 	expect(u.doses.map((d) => d.keyIdx)).toEqual(has);
 	expect(next.doses.map((d) => d.keyIdx)).toEqual(has);
 });
@@ -271,7 +272,7 @@ test('this is offered for a new title and date', () => {
 // ——— Сценарії рецензії: точні дати ———
 
 const upcoming = (list: Pick<Series, 'id'>[] | Series[], from = '2026-12-30', to = '2027-03-31') => occurrences(list as Series[], from, to).filter((o) => !o.dose).map((o) => o.date);
-const result = (c: Change): Series[] => [...(c.update ? [c.update] : []), ...c.insert.map((x, i) => ({ ...x, id: 10 + i }))];
+const result = changed;
 const asks = (c: Change, at = now) => result(c).flatMap((s) => pendingOf(s, at)?.date ?? []);
 const given = (...days: string[]) => days.map((d) => dose(d));
 /** Зміна через форму, відкриту на події. */

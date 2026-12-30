@@ -3,10 +3,10 @@ import { describe, expect, test } from 'vitest';
 import { weekdayOf } from '../walks/schedule';
 import { addDays } from '../walks/time';
 import { daysBetween } from './dates';
-import { bookVisit, type Change, deleteFrom, editSeries, movedRec, openedForm, type Scope, thisAllowed } from './edit';
+import { bookVisit, deleteFrom, editSeries, movedRec, openedForm, type Scope, thisAllowed } from './edit';
 import { findOccurrence, occurrences } from './recurrence';
 import { isDue, pendingOf, statusOf } from './status';
-import { at, dose, rec, series } from './testkit';
+import { at, changed, dose, rec, series } from './testkit';
 import type { Dose, LocalNow, Occurrence, Override, Rec, Series, SeriesInput } from './types';
 
 const over = (keyDate: string, p: Partial<Override> = {}): Override => ({ keyDate, keyIdx: 0, cancelled: false, date: keyDate, time: null, title: '', booked: false, ...p });
@@ -60,7 +60,7 @@ const CASES: Case[] = [
 const occ = (s: Series, [keyDate, keyIdx = 0]: [string, number?]) => findOccurrence(s, { seriesId: s.id, keyDate, keyIdx })!;
 const rows = CASES.flatMap(([name, s, keys, now = morning]) => keys.map((key) => ({ name: `${name}: ${key.join(' №')}`, s, o: occ(s, key), now })));
 
-const after = (c: Change): Series[] => [...(c.update ? [c.update] : []), ...c.insert.map((x, i) => ({ ...x, id: 100 + i }))];
+const after = changed;
 const waiting = (list: Series[], now: LocalNow) => list.flatMap((s) => pendingOf(s, now) ?? []);
 const face = (o: Occurrence) => ({ date: o.date, time: o.time, booked: o.booked, title: o.title, orphan: o.orphan });
 const record = ({ givenDate, givenAt, userId, note }: Dose) => [givenDate, givenAt, userId, note].join('|');

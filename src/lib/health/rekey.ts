@@ -1,8 +1,8 @@
 // Ключі записів і винятків після зміни серії та запобіжник від зайвої дози. Чисті функції.
 import { addDays } from '../walks/time';
-import { findOccurrence, seriesDates } from './recurrence';
+import { findOccurrence } from './recurrence';
 import { isDue, pendingOf } from './status';
-import type { Dose, LocalNow, Occurrence, Override, Rec, Series } from './types';
+import type { Dose, LocalNow, Occurrence, Override, Series } from './types';
 
 /** Подія в межах однієї серії: день за правилом і номер години. */
 export type Slot = { keyDate: string; keyIdx: number };
@@ -15,19 +15,6 @@ export const portions = (times: string[]) => Math.max(1, times.length);
 export const find = (s: Series, { keyDate, keyIdx }: Slot): Occurrence | null => findOccurrence(s, { seriesId: s.id, keyDate, keyIdx });
 
 const ALL = [0, 1, 2, 3];
-/** Спершу близькі дні; далекі лише для рідкісних повторень. */
-export const WINDOWS = [400, 36_890];
-
-/** Перші n днів правила, не раніші за from, які підходять. */
-export function daysFrom(rule: { start: string; rec: Rec | null }, from: string, n = 1, fits: (day: string) => boolean = () => true): string[] {
-	let days: string[] = [];
-	for (const window of WINDOWS) {
-		days = seriesDates(rule, addDays(from, window)).filter((d) => d >= from && fits(d)).slice(0, n);
-		if (days.length === n) break;
-	}
-	return days;
-}
-
 /** Нові номери годин: запис лишається при своїй годині. Перестановка 0…3, тож ключі не збігаються. */
 export function hourMap(doses: Dose[], before: string[], after: string[]): number[] {
 	const slots = (times: string[]): (string | null)[] => (times.length ? times : [null]);
@@ -80,6 +67,12 @@ export const cancel = (s: Series, slot: Slot): Series =>
 export const movedAhead = (s: Series, now: LocalNow) =>
 	s.overrides.filter((x) => !x.cancelled && x.keyDate < now.date && x.date >= now.date && find(s, x)?.dose === null);
 
+/** Гасить подію разом із давнішими; дозволені, майбутні й перенесені наперед лишаються. */
+export function hush(s: Series, woken: Slot, allowed: Slot[], now: LocalNow): Series {
+	const from = earliest(woken.keyDate, now.date, ...[...allowed, ...movedAhead(s, now)].map((x) => x.keyDate));
+	return cancel({ ...s, activeFrom: s.activeFrom ? latest(s.activeFrom, from) : from }, woken);
+}
+
 /**
  * Запобіжник: зміна графіка сама не просить дози. Чекати може лише дозволена подія; будь-яка інша, що почала б
  * чекати, гаситься разом із давнішими. Пізніші порції того самого дня лишаються.
@@ -88,10 +81,7 @@ export function settle(s: Series, allowed: Slot[], now: LocalNow): Series {
 	for (let out = s; ; ) {
 		const woken = pendingOf(out, now);
 		if (!woken || allowed.some((x) => sameSlot(x, woken))) return out;
-		const safe = [...allowed, ...movedAhead(out, now)].map((x) => x.keyDate);
-		const from = earliest(woken.keyDate, ...safe);
-		const activeFrom = out.activeFrom ? latest(out.activeFrom, from) : from;
-		out = cancel({ ...out, activeFrom }, woken);
+		out = hush(out, woken, allowed, now);
 	}
 }
 

@@ -43,6 +43,13 @@
       "when": 1798659284529,
       "tag": "0005_superb_darkstar",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798663108979,
+      "tag": "0006_strange_roulette",
+      "breakpoints": true
     }
   ]
 }

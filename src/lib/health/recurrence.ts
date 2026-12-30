@@ -89,6 +89,19 @@ export function countUpTo(days: string[], upto: string): number {
 	return low;
 }
 
+/** Спершу близькі дні; далекі лише для рідкісних повторень. */
+export const WINDOWS = [400, 36_890];
+
+/** Перші n днів правила, не раніші за from, які підходять. */
+export function daysFrom(rule: { start: string; rec: Rec | null }, from: string, n = 1, fits: (day: string) => boolean = () => true): string[] {
+	let days: string[] = [];
+	for (const window of WINDOWS) {
+		days = seriesDates(rule, addDays(from, window)).filter((d) => d >= from && fits(d)).slice(0, n);
+		if (days.length === n) break;
+	}
+	return days;
+}
+
 type Stored = { override?: Override; dose: Dose | null };
 const slotKey = (keyDate: string, keyIdx: number) => `${keyDate}|${keyIdx}`;
 

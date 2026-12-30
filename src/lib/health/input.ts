@@ -1,7 +1,6 @@
 // Перевірка форми події: єдиний захист від сторонніх даних. Чисті функції.
 import { sameRule } from './edit';
-import { monthModes, seriesDates } from './recurrence';
-import { daysFrom } from './rekey';
+import { daysFrom, monthModes, seriesDates } from './recurrence';
 import type { End, Rec, SeriesInput } from './types';
 
 export const NOTIFY = [0, 30, 60, 1440, 10080, 20160] as const;

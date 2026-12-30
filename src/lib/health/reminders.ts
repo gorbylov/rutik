@@ -1,9 +1,9 @@
 // Нагадування про таблетки й вакцини: що надіслати зараз і якими словами. Чисті функції.
 // Моменти рахуються за місцевим годинником, тож переведення годинника їх не зсуває.
 import { addDays } from '../walks/time';
-import { clockOf, daysBetween, fmtDate, nDays, relDay } from './dates';
+import { daysBetween, fmtDate, nDays, relDay } from './dates';
 import { occurrences } from './recurrence';
-import { coveredByLater, isDue, KIND_EMOJI, minutesSince, nextAfter, pendingOf } from './status';
+import { isDue, KIND_EMOJI, minutesSince, nextAfter, pendingOf, settledElsewhere } from './status';
 import type { Key, LocalNow, Occurrence, Series } from './types';
 
 /** reminder: '0' | '30' | … | 'late:2026-12-30'. dueAt — час події; без години — її день і 09:00. */
@@ -21,9 +21,6 @@ function offsetsFor(s: Series, o: Occurrence): number[] {
 	return s.notify.filter((m) => (o.time || (m !== 30 && m !== 60)) && !(o.booked && m in WEEK_AHEAD));
 }
 
-/** Подія з моменту передачі графіка вже належить іншій серії (як momentOf в edit.ts: без години — 00:00). */
-const handedOver = (s: Series, o: Occurrence) => !!s.continuedAt && `${o.date}T${o.time ?? '00:00'}` >= s.continuedAt;
-
 function ownText(o: Occurrence, offset: number, today: string): string {
 	const far = WEEK_AHEAD[offset];
 	const day = far ? `${far}, ${fmtDate(o.date, today)}` : relDay(o.date, today);
@@ -33,9 +30,6 @@ function ownText(o: Occurrence, offset: number, today: string): string {
 }
 
 function seriesReminders(s: Series, now: LocalNow): Reminder[] {
-	// Серію продовжила інша: ця вже мовчить.
-	if (s.continuedAt && clockOf(now) >= s.continuedAt) return [];
-
 	const createdAgo = minutesSince(s.createdAt.slice(0, 10), s.createdAt.slice(11), now);
 	/** Чи момент, що настав `ago` хвилин тому, ще свіжий і не раніший за створення серії. */
 	const fresh = (ago: number) => ago >= 0 && ago <= WINDOW_MIN && ago <= createdAgo;
@@ -45,9 +39,8 @@ function seriesReminders(s: Series, now: LocalNow): Reminder[] {
 
 	const pending = pendingOf(s, now);
 	const ahead = Math.ceil(Math.max(0, ...s.notify) / DAY_MIN);
-	const future = occurrences([s], now.date, addDays(now.date, ahead)).filter(
-		(o) => !o.dose && !o.orphan && !isDue(o, now) && !coveredByLater(s, o) && !handedOver(s, o)
-	);
+	const elsewhere = settledElsewhere(s);
+	const future = occurrences([s], now.date, addDays(now.date, ahead)).filter((o) => !o.dose && !o.orphan && !isDue(o, now) && !elsewhere(o));
 	for (const o of pending ? [pending, ...future] : future) {
 		for (const offset of offsetsFor(s, o)) {
 			if (fresh(minutesSince(o.date, o.time ?? MORNING, now) + offset)) add(o, String(offset), ownText(o, offset, now.date));

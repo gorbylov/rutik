@@ -16,6 +16,8 @@ export type UndoEntry = {
 	after: Series[];
 	/** Стан before. */
 	stored: Stored;
+	/** Серія, яку продовжувала видалена: посилання зникло разом із видаленою. */
+	linkedFrom: number | null;
 	at: number;
 };
 

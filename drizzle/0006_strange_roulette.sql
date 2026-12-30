@@ -1,0 +1,2 @@
+ALTER TABLE "health_items" ADD COLUMN "continued_by" integer;--> statement-breakpoint
+ALTER TABLE "health_items" ADD CONSTRAINT "health_items_continued_by_health_items_id_fk" FOREIGN KEY ("continued_by") REFERENCES "public"."health_items"("id") ON DELETE set null ON UPDATE no action;

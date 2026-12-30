@@ -1,10 +1,11 @@
 import { sql } from 'drizzle-orm';
 import { beforeEach, expect, test } from 'vitest';
 import { addUser, resetDb } from '../../../../test/db';
-import { editSeries } from '../../health/edit';
+import { deleteFrom, editSeries, openedForm } from '../../health/edit';
 import { findOccurrence } from '../../health/recurrence';
+import { pendingOf } from '../../health/status';
 import { at, rec } from '../../health/testkit';
-import type { Key, SeriesInput } from '../../health/types';
+import type { SeenKey, Series, SeriesInput } from '../../health/types';
 import { db } from '../db';
 import { users } from '../db/schema';
 import {
@@ -23,8 +24,8 @@ beforeEach(async () => {
 const NOW = new Date('2026-12-30T07:00:00Z'); // 09:00 у Києві
 const later = (ms: number) => new Date(NOW.getTime() + ms);
 const tick: SeriesInput = { kind: 'pill', title: 'Від кліщів', note: '', start: '2026-12-26', times: [], rec: rec({ freq: 'month' }), notify: [0] };
-const key = (seriesId: number, keyDate = '2026-12-26'): Key => ({ seriesId, keyDate, keyIdx: 0 });
-const give = (k: Key, userId: number, now = NOW) => giveDose(k, { userId, givenDate: '2026-12-30', note: '', now });
+const key = (seriesId: number, keyDate = '2026-12-26', time: string | null = null): SeenKey => ({ seriesId, keyDate, keyIdx: 0, seen: { date: keyDate, time } });
+const give = (k: SeenKey, userId: number, now = NOW) => giveDose(k, { userId, givenDate: '2026-12-30', note: '', now });
 const undoIdOf = (r: unknown) => (r as { undoId: string }).undoId;
 const removeAll = () => ({ update: null, insert: [], remove: true });
 
@@ -37,7 +38,7 @@ const epoch = (d: Date) => (d.getTime() / 1000).toFixed(3);
 
 test('a created series round-trips with the local creation time', async () => {
 	const { id } = await createSeries(tick, NOW);
-	expect(await listSeries()).toEqual([{ ...tick, id, activeFrom: null, continuedAt: null, createdAt: '2026-12-30T09:00', overrides: [], doses: [] }]);
+	expect(await listSeries()).toEqual([{ ...tick, id, activeFrom: null, continuedAt: null, continuedBy: null, createdAt: '2026-12-30T09:00', overrides: [], doses: [] }]);
 	expect(await getSeries(id)).toEqual((await listSeries())[0]);
 	expect(await getSeries(9999)).toBeNull();
 });
@@ -85,8 +86,8 @@ test('a split is atomic and undo restores ids, overrides and doses', async () =>
 });
 test('a rewrite may permute dose keys and hand doses to a new series without losing their time', async () => {
 	const { id } = await createSeries({ ...tick, times: ['08:00', '20:00'] }, NOW);
-	await give(key(id), yuriy, later(1_234));
-	await give({ ...key(id), keyIdx: 1 }, olena, later(120_000));
+	await give(key(id, '2026-12-26', '08:00'), yuriy, later(1_234));
+	await give({ ...key(id, '2026-12-26', '20:00'), keyIdx: 1 }, olena, later(120_000));
 	const stamps = [epoch(later(1_234)), epoch(later(120_000))];
 	const before = (await getSeries(id))!;
 	const swap = await mutate(id, later(300_000), (s) => ({
@@ -151,7 +152,7 @@ test('undo refuses after someone else changed the series, after a minute, and tw
 	expect([await undo(third.undoId, NOW), await undo(third.undoId, NOW)]).toEqual([true, false]);
 });
 test('the undo memory keeps the last 50 entries', () => {
-	const entry = { ids: [], before: [], after: [], stored: { items: [], doses: [], marks: [] } };
+	const entry = { ids: [], before: [], after: [], stored: { items: [], doses: [], marks: [] }, linkedFrom: null };
 	const ids = Array.from({ length: 51 }, () => remember(entry, NOW));
 	expect(new Set(ids).size).toBe(51);
 	expect(take(ids[0], NOW)).toBeNull();
@@ -171,7 +172,7 @@ test('undo keeps the marks of reminders already sent', async () => {
 test('a mark made after a change survives its undo', async () => {
 	const { id } = await createSeries(tick, NOW);
 	const g = await give(key(id), yuriy);
-	const r = { ...key(id), dueAt: '2027-01-26T09:00', reminder: '0' };
+	const r = { ...key(id, '2027-01-26'), dueAt: '2027-01-26T09:00', reminder: '0' };
 	await markHealthReminder(r, NOW);
 	expect(await undo(undoIdOf(g), NOW)).toBe(true);
 	expect(await markHealthReminder(r, NOW)).toBe(false);
@@ -280,11 +281,124 @@ test('a failed undo keeps its original time', async () => {
 	expect(take(undoIdOf(removed), later(61_000))).toBeNull();
 });
 test('a reminder sent under another key is not sent again', async () => {
-	const { id } = await createSeries({ ...tick, times: ['20:00'] }, NOW);
+	const { id } = await createSeries({ ...tick, times: ['08:00', '20:00'] }, NOW);
 	const r = { ...key(id), dueAt: '2026-12-26T20:00', reminder: '0' };
 	expect(await markHealthReminder(r, NOW)).toBe(true);
 	expect(await markHealthReminder({ ...r, keyIdx: 1 }, NOW)).toBe(false);
 	expect(await markHealthReminder({ ...r, keyIdx: 1, reminder: '60' }, NOW)).toBe(true);
 	const other = await createSeries(tick, NOW);
 	expect(await markHealthReminder({ ...r, seriesId: other.id }, NOW)).toBe(true);
+});
+
+// ——— Посилання між половинами ———
+
+const nowLocal = at('2026-12-30T09:00');
+const onEvent = (keyDate: string, fn: (s: Series, o: NonNullable<ReturnType<typeof findOccurrence>>) => ReturnType<typeof editSeries>) => (s: Series) => fn(s, findOccurrence(s, key(s.id, keyDate))!);
+const patch = (keyDate: string, p: Partial<SeriesInput>, scope: 'this' | 'next' | 'all') =>
+	onEvent(keyDate, (s, o) => editSeries(s, o, { ...openedForm(s, o), ...p }, scope, nowLocal));
+const erase = (keyDate: string) => onEvent(keyDate, (s, o) => deleteFrom(s, o, 'all', nowLocal));
+const links = async () => (await listSeries()).map((s) => [s.id, s.continuedBy]);
+/** Серія 1 до 25 січня, серія 2 від 26 січня. */
+async function split() {
+	const { id } = await createSeries(tick, NOW);
+	const r = await mutate(id, NOW, patch('2027-01-26', { note: 'інша' }, 'next'));
+	return { undoId: undoIdOf(r) };
+}
+
+test('a split links the halves, a second one goes between them, undo takes the link away', async () => {
+	const { undoId } = await split();
+	expect(await links()).toEqual([[1, 2], [2, null]]);
+	const second = await mutate(2, NOW, patch('2027-03-26', { note: 'третя' }, 'next'));
+	expect(await links()).toEqual([[1, 2], [2, 3], [3, null]]);
+	const [first] = await listSeries();
+	expect(first.links!.after.map((s) => s.id)).toEqual([2, 3]);
+	expect(await undo(undoId, NOW)).toBe(false);
+	expect(await undo(undoIdOf(second), NOW)).toBe(true);
+	expect(await links()).toEqual([[1, 2], [2, null]]);
+	const between = await mutate(1, NOW, patch('2026-12-26', { rec: rec({ freq: 'week', weekdays: [5] }) }, 'all'));
+	expect(between.ok).toBe(true);
+	expect((await getSeries(1))!.continuedBy).toBe(2);
+});
+test('a dose given early in the new half closes the overdue event of the old one', async () => {
+	await split();
+	expect(pendingOf((await listSeries())[0], nowLocal)?.date).toBe('2026-12-26');
+	expect((await give(key(2, '2027-01-26'), yuriy)).status).toBe('given');
+	expect((await listSeries()).map((s) => pendingOf(s, nowLocal))).toEqual([null, null]);
+});
+test('deleting the new half drops the link and keeps the moment; undo restores both halves', async () => {
+	await split();
+	const before = await listSeries();
+	const r = await mutate(2, NOW, erase('2027-01-26'));
+	expect(await listSeries()).toMatchObject([{ id: 1, continuedBy: null, continuedAt: '2027-01-26T00:00' }]);
+	expect(await undo(undoIdOf(r), NOW)).toBe(true);
+	expect(await listSeries()).toEqual(before);
+});
+test('undo of deleting the new half is refused when the old one got another continuation', async () => {
+	await split();
+	const r = await mutate(2, NOW, erase('2027-01-26'));
+	await mutate(1, NOW, patch('2026-12-26', { note: 'за нею' }, 'next'));
+	const w = await mutate(1, NOW, (s) => {
+		const { id: _, links: __, ...copy } = s;
+		return { update: s, insert: [{ ...copy, start: '2027-02-01', doses: [], overrides: [] }], remove: false };
+	});
+	expect(w.ok).toBe(true);
+	const stored = await listSeries();
+	expect(await undo(undoIdOf(r), NOW)).toBe(false);
+	expect(await listSeries()).toEqual(stored);
+});
+test('undo in the old half does not depend on what happens to the new one', async () => {
+	await split();
+	const dosed = undoIdOf(await give(key(1), yuriy));
+	await mutate(2, NOW, patch('2027-01-26', { title: 'Краплі' }, 'all'));
+	await give(key(2, '2027-01-26'), olena);
+	expect(await undo(dosed, NOW)).toBe(true);
+	expect((await listSeries()).map((s) => [s.title, s.doses.length])).toEqual([['Від кліщів', 0], ['Краплі', 1]]);
+
+	const again = undoIdOf(await give(key(1), yuriy));
+	const erased = undoIdOf(await mutate(2, NOW, erase('2027-01-26')));
+	expect(await undo(again, NOW)).toBe(true);
+	expect(await links()).toEqual([[1, null]]);
+	const third = undoIdOf(await give(key(1), yuriy));
+	expect(await undo(erased, NOW)).toBe(true);
+	expect(await undo(third, NOW)).toBe(true);
+	expect(await links()).toEqual([[1, 2], [2, null]]);
+	expect((await getSeries(1))!.doses).toEqual([]);
+});
+test('undo brings back a deleted old half even if the new one is gone', async () => {
+	await split();
+	const old = undoIdOf(await mutate(1, NOW, erase('2026-12-26')));
+	await mutate(2, NOW, erase('2027-01-26'));
+	expect(await undo(old, NOW)).toBe(true);
+	expect(await links()).toEqual([[1, null]]);
+});
+test('a change of the new half that silences the old one is undone in both', async () => {
+	const { id } = await createSeries({ ...tick, start: '2026-11-28' }, NOW);
+	await mutate(id, NOW, patch('2026-12-28', { note: 'інша' }, 'next'));
+	const before = await listSeries();
+	const r = await mutate(2, NOW, patch('2026-12-28', { start: '2027-01-02' }, 'this'));
+	expect((await listSeries()).map((s) => pendingOf(s, nowLocal))).toEqual([null, null]);
+	expect(await undo(undoIdOf(r), NOW)).toBe(true);
+	expect(await listSeries()).toEqual(before);
+});
+test('undo in the old half queued behind a split of it is refused, not half done', async () => {
+	const { id } = await createSeries(tick, NOW);
+	const changedNote = await setNote(id);
+	const [split, undone] = await behindLock(id, [() => mutate(id, NOW, patch('2027-01-26', { note: 'x' }, 'next')), () => undo(undoIdOf(changedNote), NOW)]);
+	expect([(split as { ok: boolean }).ok, undone]).toEqual([true, false]);
+	expect(await links()).toEqual([[1, 2], [2, null]]);
+});
+
+// ——— Дане не нагадує ———
+
+test('a reminder of an event given meanwhile is not marked', async () => {
+	const { id } = await createSeries(tick, NOW);
+	const r = { ...key(id), dueAt: '2026-12-26T09:00', reminder: 'late:2026-12-30' };
+	const [given, marked] = await behindLock(id, [() => give(key(id), yuriy), () => markHealthReminder(r, NOW)]);
+	expect([statuses([given]), marked]).toEqual([['given'], false]);
+	expect(await markHealthReminder({ ...r, keyDate: '2026-12-27' }, NOW)).toBe(false);
+});
+test('a reminder of an event closed by the other half is not marked', async () => {
+	await split();
+	await give(key(2, '2027-01-26'), yuriy);
+	expect(await markHealthReminder({ ...key(1), dueAt: '2026-12-26T09:00', reminder: 'late:2026-12-30' }, NOW)).toBe(false);
 });

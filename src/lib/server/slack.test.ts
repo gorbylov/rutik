@@ -35,3 +35,9 @@ test('hanging request is aborted by the timeout', async () => {
 	expect(await sendSlack('hi', { url: 'https://h/x', fetchFn: f as unknown as typeof fetch, timeoutMs: 20 })).toBe(false);
 	expect(f).toHaveBeenCalledTimes(2);
 });
+
+test('escapes Slack control characters once, keeps emoji and Ukrainian', async () => {
+	const f = vi.fn().mockResolvedValue(new Response('ok'));
+	await sendSlack('💊 Від кліщів <!channel> & &amp; «ї» > 1', { url: 'https://h/x', fetchFn: f });
+	expect(JSON.parse(f.mock.calls[0][1].body)).toEqual({ text: '💊 Від кліщів &lt;!channel&gt; &amp; &amp;amp; «ї» &gt; 1' });
+});

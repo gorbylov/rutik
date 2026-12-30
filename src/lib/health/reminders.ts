@@ -21,11 +21,14 @@ function offsetsFor(s: Series, o: Occurrence): number[] {
 	return s.notify.filter((m) => (o.time || (m !== 30 && m !== 60)) && !(o.booked && m in WEEK_AHEAD));
 }
 
+/** Подія з моменту передачі графіка вже належить іншій серії (як momentOf в edit.ts: без години — 00:00). */
+const handedOver = (s: Series, o: Occurrence) => !!s.continuedAt && `${o.date}T${o.time ?? '00:00'}` >= s.continuedAt;
+
 function ownText(o: Occurrence, offset: number, today: string): string {
 	const far = WEEK_AHEAD[offset];
 	const day = far ? `${far}, ${fmtDate(o.date, today)}` : relDay(o.date, today);
 	const clock = o.time ? ` о ${o.time}` : '';
-	const book = far ? ' Час записатися до лікаря.' : '';
+	const book = far && o.kind === 'vaccine' ? ' Час записатися до лікаря.' : '';
 	return `${KIND_EMOJI[o.kind]} ${o.title}: ${day}${clock}.${book}`;
 }
 
@@ -43,7 +46,7 @@ function seriesReminders(s: Series, now: LocalNow): Reminder[] {
 	const pending = pendingOf(s, now);
 	const ahead = Math.ceil(Math.max(0, ...s.notify) / DAY_MIN);
 	const future = occurrences([s], now.date, addDays(now.date, ahead)).filter(
-		(o) => !o.dose && !o.orphan && !isDue(o, now) && !coveredByLater(s, o)
+		(o) => !o.dose && !o.orphan && !isDue(o, now) && !coveredByLater(s, o) && !handedOver(s, o)
 	);
 	for (const o of pending ? [pending, ...future] : future) {
 		for (const offset of offsetsFor(s, o)) {

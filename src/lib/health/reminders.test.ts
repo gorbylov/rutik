@@ -34,8 +34,25 @@ test('a series created after the moment does not remind about it', () => {
 });
 
 test('a night dose reminds in quiet hours, the 30-minute notice may be the day before', () => {
-	const s = series({ start: '2026-12-31', times: ['00:15'], notify: [0, 30] });
+	const s = series({ start: '2026-12-31', times: ['00:15'], notify: [0, 30, 1440] });
 	expect(texts(s, '2026-12-30T23:45')).toEqual(['💊 Від кліщів: завтра о 00:15.']);
+	expect(texts(s, '2026-12-30T00:15')).toEqual(['💊 Від кліщів: завтра о 00:15.']);
+	// о 00:15 у вікні ще й 30-хвилинне: дубль відсіює позначка в базі
+	expect(texts(s, '2026-12-31T00:15')).toEqual(['💊 Від кліщів: сьогодні о 00:15.', '💊 Від кліщів: сьогодні о 00:15.']);
+	expect(dueReminders([s], at('2026-12-30T00:15')).map((r) => r.reminder)).toEqual(['1440']);
+	expect(dueReminders([s], at('2026-12-31T00:15')).map((r) => r.reminder)).toEqual(['0', '30']);
+});
+
+test('an event without a time gives one reminder at 09:00 the next day', () => {
+	expect(texts(series({ start: '2026-12-30' }), '2026-12-31T09:00')).toEqual(['💊 Від кліщів: досі не дано, прострочено 1 день.']);
+});
+
+test('only a vaccine notice weeks ahead asks to book a visit', () => {
+	const pill = series({ start: '2027-01-09', notify: [10080, 20160] });
+	expect([texts(pill, '2026-12-26T09:00'), texts(pill, '2027-01-02T09:00')]).toEqual([
+		['💊 Від кліщів: за 2 тижні, 9 січня 2027.'],
+		['💊 Від кліщів: за тиждень, 9 січня.']
+	]);
 });
 
 test('two offsets due at one tick are two reminders', () => {
@@ -77,8 +94,12 @@ describe('a series taken over', () => {
 	test('never reminds from that moment on', () => {
 		expect([texts(s, '2026-12-29T12:00'), texts(s, '2026-12-30T10:00'), texts(s, '2027-01-01T09:00')]).toEqual([[], [], []]);
 	});
-	test('still reminds before it', () => {
-		expect(texts(s, '2026-12-29T10:00')).toEqual(['💊 Від кліщів: завтра о 10:00.']);
+	test('before that moment, events from it on are already silent', () => {
+		expect(texts(s, '2026-12-29T10:00')).toEqual([]);
+		expect(texts({ ...s, continuedAt: '2026-12-30T10:00' }, '2026-12-29T10:00')).toEqual([]);
+	});
+	test('before that moment, earlier events still remind', () => {
+		expect(texts({ ...s, continuedAt: '2026-12-30T10:01' }, '2026-12-29T10:00')).toEqual(['💊 Від кліщів: завтра о 10:00.']);
 	});
 });
 

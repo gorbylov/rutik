@@ -47,16 +47,36 @@ export function presetOf(f: SeriesInput): Preset {
 	return presetsFor(f.start).find((p) => sameRule(applyPreset(f, p).rec, f.rec)) ?? 'custom';
 }
 
-const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
+/** Відкрита подія: форма, з якою її відкрили, її день за правилом і початок серії. */
+export type Opened = { form: SeriesInput; keyDate: string; ruleStart: string };
 
-/** 'Щомісяця в останню середу'. */
-export function presetText(f: SeriesInput, p: ReadyPreset): string {
-	return p === 'none' ? 'Не повторювати' : capital(ruleText(applyPreset(f, p), f.start));
+/** Ні дати, ні правила не міняли: далі все йде за графіком серії, а не від дати цієї події. */
+const untouched = (f: SeriesInput, opened?: Opened): opened is Opened =>
+	!!opened && f.start === opened.form.start && sameRule(f.rec, opened.form.rec);
+
+const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
+const presetText = (f: SeriesInput, p: ReadyPreset) => (p === 'none' ? 'Не повторювати' : capital(ruleText(applyPreset(f, p), f.start)));
+
+const PRESETS: readonly ReadyPreset[] = ['none', 'day', 'week', 'month-date', 'month-nth', 'month-last', 'year'];
+const MODES: readonly MonthMode[] = ['date', 'nth', 'last'];
+
+/** Список «Повторення» з підписами й обране в ньому. Незмінене правило називається за серією: «30 числа», хоч подія 28 лютого. */
+export function presetChoices(f: SeriesInput, opened?: Opened): { preset: Preset; options: [ReadyPreset, string][] } {
+	const own = untouched(f, opened) ? { ...f, start: opened.ruleStart } : f;
+	const preset = presetOf(own);
+	const possible = presetsFor(f.start);
+	const options = PRESETS.filter((p) => p === preset || possible.includes(p)).map((p): [ReadyPreset, string] => [p, presetText(p === preset ? own : f, p)]);
+	return { preset, options };
 }
 
-/** 'в останню середу' — той самий режим місяця без слова «щомісяця». */
-export function modeText(f: SeriesInput, mode: MonthMode): string {
-	return ruleText({ start: f.start, rec: plainRec('month', f.start, mode) }, f.start).replace('щомісяця ', '');
+/** Дні місяця для «Налаштувати…»: 'в останню середу'. Режим серії, поки дату не міняли, теж називається за серією. */
+export function modeChoices(f: SeriesInput, opened?: Opened): [MonthMode, string][] {
+	const before = opened && f.start === opened.form.start && opened.form.rec?.freq === 'month' ? opened.form.rec.mode : null;
+	const possible = monthModes(f.start);
+	return MODES.filter((m) => m === before || possible.includes(m)).map((m) => {
+		const start = m === before ? opened!.ruleStart : f.start;
+		return [m, ruleText({ start, rec: plainRec('month', start, m) }, start).replace('щомісяця ', '')];
+	});
 }
 
 const UNITS: Record<Rec['freq'] | 'time', [string, string, string]> = {
@@ -112,12 +132,12 @@ export function nextTime(times: string[]): string {
 
 // ——— Найближчі дати й «лише ця подія» ———
 
-/** Чотири найближчі дати від обраної. opened — відкрита подія: поки її не міняли, наступні йдуть за графіком, а не за візитом. */
-export function previewDates(f: SeriesInput, opened?: { form: SeriesInput; keyDate: string }): string[] {
-	const untouched = opened && f.rec && f.start === opened.form.start && sameRule(f.rec, opened.form.rec);
-	if (!untouched || opened.keyDate === f.start) return daysFrom(f, f.start, PREVIEW_DATES);
+/** Чотири найближчі дати від обраної. */
+export function previewDates(f: SeriesInput, opened?: Opened): string[] {
+	if (!untouched(f, opened)) return daysFrom(f, f.start, PREVIEW_DATES);
+	if (!f.rec) return [f.start];
 	const after = opened.keyDate > f.start ? opened.keyDate : f.start;
-	return [f.start, ...daysFrom({ start: opened.keyDate, rec: f.rec }, addDays(after, 1), PREVIEW_DATES - 1)];
+	return [f.start, ...daysFrom({ start: opened.ruleStart, rec: f.rec }, addDays(after, 1), PREVIEW_DATES - 1)];
 }
 
 /**

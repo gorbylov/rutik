@@ -4,9 +4,8 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import type { HealthDone, Send } from '#lib/client/healthReply.ts';
 	import { fmtDate } from '#lib/health/dates.ts';
-	import { applyPreset, blankForm, MAX_TIMES, modeText, nextTime, notifyOptions, notifyText, type Preset, presetOf, presetsFor, presetText, previewDates, setFreq, setStart, setTimes, thisOnly, unitText } from '#lib/health/form.ts';
+	import { applyPreset, blankForm, MAX_TIMES, modeChoices, nextTime, notifyOptions, notifyText, type Opened, type Preset, presetChoices, previewDates, setFreq, setStart, setTimes, thisOnly, unitText } from '#lib/health/form.ts';
 	import { isDate, isTime, parseSeries } from '#lib/health/input.ts';
-	import { monthModes } from '#lib/health/recurrence.ts';
 	import type { End, Kind, MonthMode, Rec, SeriesInput } from '#lib/health/types.ts';
 	import type { EventView } from '#lib/server/health/actions.ts';
 	import { DAY_FULL, DAY_SHORT } from '#lib/walks/schedule.ts';
@@ -28,8 +27,8 @@
 	const MAX_DATE = '2100-12-31';
 
 	/** Форма, з якою подію відкрили: за нею сервер бачить, чи не змінив серію хтось інший. */
-	const opened = untrack(() => event?.form);
-	let f: SeriesInput = $state.raw(opened ?? untrack(() => blankForm('pill', today)));
+	const opened: Opened | undefined = untrack(() => event && { form: event.form, keyDate: event.key.keyDate, ruleStart: event.ruleStart }) ?? undefined;
+	let f: SeriesInput = $state.raw(opened?.form ?? untrack(() => blankForm('pill', today)));
 	// Форма, якою вона була, коли востаннє міняли саме правило. Від неї рахується правило для нової дати,
 	// щоб проміжні дати під час набору не лишали сліду.
 	let ruled = untrack(() => f);
@@ -39,18 +38,14 @@
 	/** Форму заповнено, питаємо, що саме змінити. */
 	let asking = $state(false);
 
-	const preset = $derived(custom ? 'custom' : presetOf(f));
+	const choices = $derived(presetChoices(f, opened));
+	const preset = $derived(custom ? 'custom' : choices.preset);
 	const timed = $derived(f.times.length > 0);
 	const notices = $derived(notifyOptions(timed));
-	const parsed = $derived(parseSeries(JSON.stringify(f), opened));
+	const parsed = $derived(parseSeries(JSON.stringify(f), opened?.form));
 	const series = $derived(parsed.ok ? JSON.stringify(parsed.value) : '');
 	const problem = $derived(tried && !parsed.ok ? parsed.message : error);
-	const preview = $derived(previewDates(f, event && opened ? { form: opened, keyDate: event.key.keyDate } : undefined));
-	const modes = $derived.by(() => {
-		const possible = monthModes(f.start);
-		// Подію перенесли туди, де режим серії неможливий: його видно й можна лишити.
-		return f.rec && !possible.includes(f.rec.mode) ? [...possible, f.rec.mode] : possible;
-	});
+	const preview = $derived(previewDates(f, opened));
 
 	function setRule(next: SeriesInput) {
 		f = next;
@@ -115,7 +110,7 @@
 </script>
 
 {#if asking && event && opened && parsed.ok}
-	<HealthScope {event} edit={{ series, opened: JSON.stringify(opened) }} onlyThis={thisOnly(opened, event.ownTime, parsed.value)} {busy} {submit} {oncancel} />
+	<HealthScope {event} edit={{ series, opened: JSON.stringify(opened?.form) }} onlyThis={thisOnly(opened.form, event.ownTime, parsed.value)} {busy} {submit} {oncancel} />
 {:else}
 	<StepTitle>{event ? 'Змінити подію' : 'Нова подія'}</StepTitle>
 	<form method="POST" action={event ? '?/healthEdit' : '?/healthCreate'} use:enhance={check}>
@@ -123,7 +118,7 @@
 		{#if event}
 			<HealthKey of={event.key} />
 			<input type="hidden" name="scope" value="all" />
-			<input type="hidden" name="opened" value={JSON.stringify(opened)} />
+			<input type="hidden" name="opened" value={JSON.stringify(opened?.form)} />
 		{/if}
 
 		<label class="field">
@@ -152,7 +147,7 @@
 		<label class="field">
 			<span class="label">Повторення</span>
 			<select value={preset} onchange={(e) => choosePreset(e.currentTarget.value as Preset)}>
-				{#each presetsFor(f.start) as p (p)}<option value={p}>{presetText(f, p)}</option>{/each}
+				{#each choices.options as [id, text] (id)}<option value={id}>{text}</option>{/each}
 				<option value="custom">Налаштувати…</option>
 			</select>
 		</label>
@@ -182,7 +177,7 @@
 					<label class="field">
 						<span class="label">У який день</span>
 						<select value={mode} onchange={(e) => tune({ mode: e.currentTarget.value as MonthMode })}>
-							{#each modes as m (m)}<option value={m}>{monthModes(f.start).includes(m) ? modeText(f, m) : 'як у графіку'}</option>{/each}
+							{#each modeChoices(f, opened) as [id, text] (id)}<option value={id}>{text}</option>{/each}
 						</select>
 					</label>
 				{/if}

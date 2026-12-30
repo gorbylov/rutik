@@ -30,3 +30,9 @@ test('accepts the month modes the start offers and an end on the start day', () 
 	const rule = { ...good.rec, freq: 'month', mode: 'last', end: { type: 'until', date: '2026-12-30' } };
 	expect(parseSeries(JSON.stringify({ ...good, rec: rule })).ok).toBe(true);
 });
+test('a rule without a single day is rejected', () => {
+	// 30 грудня 2026 — середа; понеділок настане вже після кінця.
+	const rule = { ...good.rec, weekdays: [0], end: { type: 'until', date: '2027-01-03' } };
+	expect(parseSeries(JSON.stringify({ ...good, rec: rule }))).toEqual({ ok: false, message: 'Повторення закінчується раніше, ніж починається.' });
+	expect(parseSeries(JSON.stringify({ ...good, rec: { ...rule, end: { type: 'until', date: '2027-01-04' } } })).ok).toBe(true);
+});

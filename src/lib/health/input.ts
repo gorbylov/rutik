@@ -1,5 +1,5 @@
 // Перевірка форми події: єдиний захист від сторонніх даних. Чисті функції.
-import { monthModes } from './recurrence';
+import { monthModes, seriesDates } from './recurrence';
 import type { End, Rec, SeriesInput } from './types';
 
 export const NOTIFY = [0, 30, 60, 1440, 10080, 20160] as const;
@@ -31,7 +31,7 @@ const isInt = (v: unknown, min: number, max: number): v is number => Number.isIn
 const oneOf = <T>(list: readonly T[], v: unknown): v is T => list.includes(v as T);
 const unique = <T>(list: T[]) => [...new Set(list)];
 
-function parseEnd(raw: unknown, start: string): End {
+function parseEnd(raw: unknown): End {
 	check(isObject(raw));
 	if (raw.type === 'never') return { type: 'never' };
 	if (raw.type === 'count') {
@@ -39,7 +39,6 @@ function parseEnd(raw: unknown, start: string): End {
 		return { type: 'count', count: raw.count };
 	}
 	check(raw.type === 'until' && isDate(raw.date));
-	check(raw.date >= start, ENDS_BEFORE_START);
 	return { type: 'until', date: raw.date };
 }
 
@@ -53,13 +52,16 @@ function parseRec(raw: unknown, start: string): Rec | null {
 	check(oneOf(['date', 'nth', 'last'] as const, mode));
 	check(freq !== 'week' || weekdays.length);
 	check(freq !== 'month' || monthModes(start).includes(mode));
-	return {
+	const rec: Rec = {
 		freq,
 		n,
 		weekdays: freq === 'week' ? unique(weekdays as number[]).sort((a, b) => a - b) : [],
 		mode: freq === 'month' ? mode : 'date',
-		end: parseEnd(raw.end, start)
+		end: parseEnd(raw.end)
 	};
+	// «До дати», раніше за перший день за правилом, лишило б серію без жодної події.
+	check(rec.end.type !== 'until' || seriesDates({ start, rec }, rec.end.date).length, ENDS_BEFORE_START);
+	return rec;
 }
 
 function parse(raw: unknown): SeriesInput {
